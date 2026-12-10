@@ -127,9 +127,13 @@ static ghidra::uint4 hashConstructState(ghidra::ConstructState *cs, ghidra::uint
 	hashCode = ghidra::crc_update(hashCode, id >> 8);
 	hashCode = ghidra::crc_update(hashCode, id);
 
-	for(ghidra::ConstructState *p: cs->resolve)
-		if(p != nullptr)
-			hashCode = hashConstructState(p, hashCode);
+	if(cs->resolve != nullptr)
+	{
+		ghidra::int4 num = cs->ct->getNumOperands();
+		for(ghidra::int4 i = 0; i < num; ++i)
+			if(cs->resolve[i] != nullptr)
+				hashCode = hashConstructState(cs->resolve[i], hashCode);
+	}
 
 	return hashCode;
 }
@@ -313,7 +317,7 @@ public:
 	void clearCache();
 	LRUCache<ghidra::uintm, SleighInstruction *> *getInsCache() { return &ins_cache; }
 
-	ghidra::ParserContext *getContext(const ghidra::Address &addr, ghidra::int4 state) const
+	ghidra::ParserContext *getContext(const ghidra::Address &addr, ghidra::ParserContext::parse_state state) const
 	{
 		return obtainContext(addr, state);
 	}
@@ -405,7 +409,7 @@ public:
 	void cacheTreeInfo(); // It could be renamed to parse(), but keep original name to ease update
 	ghidra::VarnodeData getIndirectInvar(SleighInstruction *ins);
 
-	SleighInstructionPrototype(RizinSleigh *s, SleighInstruction *i): sleigh(s), inst(i)
+	SleighInstructionPrototype(RizinSleigh *s, SleighInstruction *i): sleigh(s), inst(i), rootState(ghidra::ParserContext::MAX_OPERAND)
 	{
 		if(sleigh == nullptr)
 			throw ghidra::LowlevelError("Null pointer in SleighInstructionPrototype ctor");
@@ -438,13 +442,16 @@ public:
 	void clearRootState(ghidra::ConstructState *curr)
 	{
 		// Classic DFS
-		if(curr)
+		if(curr && curr->resolve)
 		{
-			for(auto iter = curr->resolve.begin(); iter != curr->resolve.end(); ++iter)
+			for(ghidra::int4 i = 0; i < ghidra::ParserContext::MAX_OPERAND; ++i)
 			{
-				if(*iter)
-					clearRootState(*iter);
-				delete *iter;
+				if(curr->resolve[i])
+				{
+					clearRootState(curr->resolve[i]);
+					delete curr->resolve[i];
+					curr->resolve[i] = nullptr;
+				}
 			}
 		}
 	}
@@ -464,14 +471,14 @@ public:
 
 	void allocateOperand(ghidra::int4 i)
 	{
-		ghidra::ConstructState *opstate = new ghidra::ConstructState;
+		ghidra::ConstructState *opstate = new ghidra::ConstructState(ghidra::ParserContext::MAX_OPERAND);
 		opstate->ct = nullptr;
 		opstate->parent = point;
 		opstate->length = opstate->offset = 0;
 		opstate->hand.space = opstate->hand.offset_space = opstate->hand.temp_space = nullptr;
 		opstate->hand.size = opstate->hand.offset_offset = opstate->hand.offset_size = opstate->hand.temp_offset = 0;
 
-		point->resolve.emplace_back(opstate);
+		point->resolve[i] = opstate;
 		breadcrumb[depth++] += 1;
 		point = opstate;
 		breadcrumb[depth] = 0;

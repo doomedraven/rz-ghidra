@@ -2032,7 +2032,7 @@ CCu base64:Jg== @ 0x8048577
   <localdb main="stack" lock="false">
       <rangelist>
         <range space="stack" first="0x4" last="0x1f7"/>
-        <range space="stack" first="0xfff0bdc0" last="0xffffff5f"/>
+        <range space="stack" first="0x80000000" last="0xffffff5f"/>
         <range space="stack" first="0xffffff68" last="0xfffffffb"/>
       </rangelist>
       <symbollist>
@@ -2055,85 +2055,85 @@ CCu base64:Jg== @ 0x8048577
         <range space="ram" first="0x8048540" last="0x804859b"/>
       </rangelist>
       <op code="1">
-        <seqnum space="ram" offset="0x8048566" uniq="0xe7"/>
+        <seqnum space="ram" offset="0x8048566" uniq="0xea"/>
       </op>
       <op code="7">
-        <seqnum space="ram" offset="0x8048566" uniq="0x80"/>
+        <seqnum space="ram" offset="0x8048566" uniq="0x88"/>
         <void/>
       </op>
       <op code="1">
-        <seqnum space="ram" offset="0x8048572" uniq="0xe8"/>
+        <seqnum space="ram" offset="0x8048572" uniq="0xeb"/>
       </op>
       <op code="7">
-        <seqnum space="ram" offset="0x8048572" uniq="0x85"/>
+        <seqnum space="ram" offset="0x8048572" uniq="0x8d"/>
         <void/>
       </op>
       <op code="66">
-        <seqnum space="ram" offset="0x8048577" uniq="0xe9"/>
+        <seqnum space="ram" offset="0x8048577" uniq="0xec"/>
       </op>
       <op code="7">
-        <seqnum space="ram" offset="0x8048585" uniq="0x8f"/>
+        <seqnum space="ram" offset="0x8048585" uniq="0x97"/>
         <void/>
       </op>
       <op code="66">
-        <seqnum space="ram" offset="0x804858a" uniq="0xea"/>
+        <seqnum space="ram" offset="0x804858a" uniq="0xed"/>
       </op>
       <op code="64">
-        <seqnum space="ram" offset="0x8048590" uniq="0xeb"/>
+        <seqnum space="ram" offset="0x8048590" uniq="0xee"/>
       </op>
       <op code="7">
-        <seqnum space="ram" offset="0x8048590" uniq="0x96"/>
+        <seqnum space="ram" offset="0x8048590" uniq="0x9e"/>
         <void/>
       </op>
       <op code="1">
-        <seqnum space="ram" offset="0x8048595" uniq="0x97"/>
+        <seqnum space="ram" offset="0x8048595" uniq="0x9f"/>
       </op>
       <op code="10">
-        <seqnum space="ram" offset="0x804859b" uniq="0x9d"/>
+        <seqnum space="ram" offset="0x804859b" uniq="0xa5"/>
         <void/>
       </op>
     </block>
   </ast>
   <highlist>
-    <high repref="0x1a3" class="constant">
+    <high repref="0x1b3" class="constant">
     </high>
-    <high repref="0x1c1" class="constant">
+    <high repref="0x1d1" class="constant">
     </high>
-    <high repref="0x2ea" class="constant">
+    <high repref="0x2e1" class="constant">
       <type name="" size="4" metatype="ptr" core="true">
       </type>
     </high>
-    <high repref="0x2eb" class="constant">
+    <high repref="0x2e2" class="constant">
       <type name="" size="4" metatype="ptr" core="true">
       </type>
     </high>
-    <high repref="0x2df" class="constant">
+    <high repref="0x2d6" class="constant">
     </high>
-    <high repref="0x2e6" class="constant" symref="0x4000010000000000" offset="0">
+    <high repref="0x2dd" class="constant" symref="0x4000010000000000" offset="0">
     </high>
-    <high repref="0x2e8" class="constant" symref="0x4000010000000000" offset="0">
+    <high repref="0x2df" class="constant" symref="0x4000010000000000" offset="0">
     </high>
-    <high repref="0x176" class="other">
+    <high repref="0x186" class="other">
       <type name="" size="4" metatype="ptr" core="true">
       </type>
     </high>
-    <high repref="0x190" class="other">
+    <high repref="0x1a0" class="other">
       <type name="" size="4" metatype="ptr" core="true">
       </type>
     </high>
-    <high repref="0x2e1" class="other" typelock="true">
+    <high repref="0x2d8" class="other" typelock="true">
       <type name="" size="4" metatype="ptr" core="true">
       </type>
     </high>
-    <high repref="0x2e4" class="other" typelock="true">
+    <high repref="0x2db" class="other" typelock="true">
       <type name="" size="4" metatype="ptr" core="true">
       </type>
     </high>
-    <high repref="0x2ec" class="other">
+    <high repref="0x2e3" class="other">
     </high>
-    <high repref="0x1a2" class="other">
+    <high repref="0x1b2" class="other">
     </high>
-    <high repref="0x238" class="other" typelock="true">
+    <high repref="0x248" class="other" typelock="true">
       <type name="" size="4" metatype="ptr">
         <type name="" size="0" metatype="spacebase" space="stack">
         </type>
@@ -2149,7 +2149,7 @@ CCu base64:Jg== @ 0x8048577
   <syntax></syntax>
   <break indent="0"/>
   <funcproto>
-    <return_type varref="0x1a2">
+    <return_type varref="0x1b2">
       <syntax></syntax>
       <syntax></syntax>
     </return_type>
@@ -2182,50 +2182,50 @@ CCu base64:Jg== @ 0x8048577
   <block blockref="0">
     <syntax></syntax>
     <break indent="4"/>
-    <statement opref="0x80">
-      <funcname color="0x3" opref="0x80">sym.imp.printf</funcname>
+    <statement opref="0x88">
+      <funcname color="0x3" opref="0x88">sym.imp.printf</funcname>
       <syntax></syntax>
       <syntax open="107">(</syntax>
       <syntax></syntax>
-      <variable color="0x5" varref="0x2ea" opref="0xe7">&quot;IOLI Crackme Level 0x05\n&quot;</variable>
+      <variable color="0x5" varref="0x2e1" opref="0xea">&quot;IOLI Crackme Level 0x05\n&quot;</variable>
       <syntax></syntax>
       <syntax close="107">)</syntax>
     </statement>
     <syntax></syntax>
     <syntax>;</syntax>
     <break indent="4"/>
-    <statement opref="0x85">
-      <funcname color="0x3" opref="0x85">sym.imp.printf</funcname>
+    <statement opref="0x8d">
+      <funcname color="0x3" opref="0x8d">sym.imp.printf</funcname>
       <syntax></syntax>
       <syntax open="110">(</syntax>
       <syntax></syntax>
-      <variable color="0x5" varref="0x2eb" opref="0xe8">&quot;Password: &quot;</variable>
+      <variable color="0x5" varref="0x2e2" opref="0xeb">&quot;Password: &quot;</variable>
       <syntax></syntax>
       <syntax close="110">)</syntax>
     </statement>
     <syntax></syntax>
     <syntax>;</syntax>
     <break indent="4"/>
-    <statement opref="0x8f">
-      <funcname color="0x3" opref="0x8f">sym.imp.scanf</funcname>
+    <statement opref="0x97">
+      <funcname color="0x3" opref="0x97">sym.imp.scanf</funcname>
       <syntax></syntax>
       <syntax open="113">(</syntax>
       <syntax></syntax>
-      <variable color="0x5" varref="0x2df" opref="0x8f">0x80486b2</variable>
+      <variable color="0x5" varref="0x2d6" opref="0x97">0x80486b2</variable>
       <syntax></syntax>
-      <op opref="0x8f">, </op>
+      <op opref="0x97">, </op>
       <syntax></syntax>
-      <op opref="0xe9">&amp;</op>
+      <op opref="0xec">&amp;</op>
       <syntax></syntax>
-      <variable color="0x4" opref="0xe9">var_7ch</variable>
+      <variable color="0x4" opref="0xec">var_7ch</variable>
       <syntax></syntax>
       <syntax close="113">)</syntax>
     </statement>
     <syntax></syntax>
     <syntax>;</syntax>
     <break indent="4"/>
-    <statement opref="0x96">
-      <funcname color="0x3" opref="0x96">sym.check</funcname>
+    <statement opref="0x9e">
+      <funcname color="0x3" opref="0x9e">sym.check</funcname>
       <syntax></syntax>
       <syntax open="118">(</syntax>
       <syntax></syntax>
@@ -2236,19 +2236,19 @@ CCu base64:Jg== @ 0x8048577
       <syntax></syntax>
       <syntax close="120">)</syntax>
       <syntax></syntax>
-      <op opref="0xea">&amp;</op>
+      <op opref="0xed">&amp;</op>
       <syntax></syntax>
-      <variable color="0x4" opref="0xea">var_7ch</variable>
+      <variable color="0x4" opref="0xed">var_7ch</variable>
       <syntax></syntax>
       <syntax close="118">)</syntax>
     </statement>
     <syntax></syntax>
     <syntax>;</syntax>
     <break indent="4"/>
-    <statement opref="0x9d">
-      <op color="0x0" opref="0x9d">return</op>
+    <statement opref="0xa5">
+      <op color="0x0" opref="0xa5">return</op>
       <syntax> </syntax>
-      <variable color="0x5" varref="0x1a3" opref="0x97">0</variable>
+      <variable color="0x5" varref="0x1b3" opref="0x9f">0</variable>
     </statement>
     <syntax></syntax>
     <syntax>;</syntax>
@@ -2289,7 +2289,7 @@ CCu base64:Jg== @ 0x8048577
             <localdb main="stack" lock="false">
                 <rangelist>
                   <range space="stack" first="0x4" last="0x1f7"/>
-                  <range space="stack" first="0xfff0bdc0" last="0xffffff5f"/>
+                  <range space="stack" first="0x80000000" last="0xffffff5f"/>
                   <range space="stack" first="0xffffff68" last="0xfffffffb"/>
                 </rangelist>
                 <symbollist>
@@ -2334,7 +2334,7 @@ CCu base64:Jg== @ 0x8048577
             <localdb main="stack" lock="false">
                 <rangelist>
                   <range space="stack" first="0x4" last="0x1f7"/>
-                  <range space="stack" first="0xfff0bdc0" last="0xffffffff"/>
+                  <range space="stack" first="0x80000000" last="0xffffffff"/>
                 </rangelist>
                 <symbollist>
                   <mapsym>
@@ -2369,7 +2369,7 @@ CCu base64:Jg== @ 0x8048577
             <localdb main="stack" lock="false">
                 <rangelist>
                   <range space="stack" first="0x4" last="0x1f7"/>
-                  <range space="stack" first="0xfff0bdc0" last="0xffffffff"/>
+                  <range space="stack" first="0x80000000" last="0xffffffff"/>
                 </rangelist>
               </scope>
             </localdb>
@@ -2387,7 +2387,7 @@ CCu base64:Jg== @ 0x8048577
             <localdb main="stack" lock="false">
                 <rangelist>
                   <range space="stack" first="0x4" last="0x1f7"/>
-                  <range space="stack" first="0xfff0bdc0" last="0xffffffff"/>
+                  <range space="stack" first="0x80000000" last="0xffffffff"/>
                 </rangelist>
               </scope>
             </localdb>
@@ -2600,6 +2600,7 @@ FILE==
 EXPECT=<<EOF
 6502:LE:16:default
 65C02:LE:16:default
+68000:BE:32:CPU32
 68000:BE:32:Coldfire
 68000:BE:32:MC68020
 68000:BE:32:MC68030
@@ -2610,6 +2611,7 @@ EXPECT=<<EOF
 80390:BE:24:default
 8048:LE:16:default
 8051:BE:16:default
+8051:BE:24:cip-51
 8051:BE:24:mx51
 8085:LE:16:default
 AARCH64:BE:32:ilp32
@@ -2678,18 +2680,22 @@ M16C/60:LE:16:default
 M16C/80:LE:16:default
 M8C:BE:16:default
 MCS96:LE:16:default
+MIPS:BE:32:16e
 MIPS:BE:32:R6
 MIPS:BE:32:default
 MIPS:BE:32:micro
+MIPS:BE:64:16e
 MIPS:BE:64:64-32R6addr
 MIPS:BE:64:64-32addr
 MIPS:BE:64:R6
 MIPS:BE:64:default
 MIPS:BE:64:micro
 MIPS:BE:64:micro64-32addr
+MIPS:LE:32:16e
 MIPS:LE:32:R6
 MIPS:LE:32:default
 MIPS:LE:32:micro
+MIPS:LE:64:16e
 MIPS:LE:64:64-32R6addr
 MIPS:LE:64:64-32addr
 MIPS:LE:64:R6
@@ -2763,6 +2769,7 @@ Toy:LE:32:default
 Toy:LE:32:wordSize2
 Toy:LE:64:default
 V850:LE:32:default
+V850:LE:32:v850e3v5
 Xtensa:BE:32:default
 Xtensa:LE:32:default
 avr32:BE:32:default
@@ -2859,25 +2866,29 @@ shr eax, 0x04
     (unique,0x49a00,1) = INT_AND (unique,0x49900,1), 0x1
     PF = INT_EQUAL (unique,0x49a00,1), 0x0
 0x08048557: SHR EAX,0x4
-    (unique,0xab900,4) = INT_AND 0x4, 0x1f
-    (unique,0xaba00,4) = COPY EAX
-    EAX = INT_RIGHT EAX, (unique,0xab900,4)
-    (unique,0x50200,1) = INT_NOTEQUAL (unique,0xab900,4), 0x0
-    (unique,0x50300,4) = INT_SUB (unique,0xab900,4), 0x1
-    (unique,0x50400,4) = INT_RIGHT (unique,0xaba00,4), (unique,0x50300,4)
-    (unique,0x50500,4) = INT_AND (unique,0x50400,4), 0x1
-    (unique,0x50700,1) = INT_NOTEQUAL (unique,0x50500,4), 0x0
-    (unique,0x50800,1) = BOOL_NEGATE (unique,0x50200,1)
-    (unique,0x50900,1) = INT_AND (unique,0x50800,1), CF
-    (unique,0x50a00,1) = INT_AND (unique,0x50200,1), (unique,0x50700,1)
-    CF = INT_OR (unique,0x50900,1), (unique,0x50a00,1)
-    (unique,0x50d00,1) = INT_EQUAL (unique,0xab900,4), 0x1
-    (unique,0x50f00,1) = INT_SLESS (unique,0xaba00,4), 0x0
-    (unique,0x51000,1) = BOOL_NEGATE (unique,0x50d00,1)
-    (unique,0x51100,1) = INT_AND (unique,0x51000,1), OF
-    (unique,0x51200,1) = INT_AND (unique,0x50d00,1), (unique,0x50f00,1)
-    OF = INT_OR (unique,0x51100,1), (unique,0x51200,1)
-    (unique,0x49d00,1) = INT_NOTEQUAL (unique,0xab900,4), 0x0
+    (unique,0xa1b00,4) = INT_AND 0x4, 0x1f
+    (unique,0xa1c00,4) = COPY EAX
+    EAX = INT_RIGHT EAX, (unique,0xa1b00,4)
+    (unique,0x4d300,1) = INT_EQUAL (unique,0xa1b00,4), 0x0
+    (unique,0x4d400,4) = INT_SUB (unique,0xa1b00,4), 0x1
+    (unique,0x4d500,4) = INT_RIGHT (unique,0xa1c00,4), (unique,0x4d400,4)
+    (unique,0x4d600,4) = INT_AND (unique,0x4d500,4), 0x1
+    (unique,0x4d700,1) = INT_NOTEQUAL (unique,0x4d600,4), 0x0
+    (unique,0x0,1) = COPY (unique,0x4d300,1)
+    (unique,0x100,1) = INT_MULT (unique,0x0,1), CF
+    (unique,0x200,1) = BOOL_NEGATE (unique,0x4d300,1)
+    (unique,0x300,1) = COPY (unique,0x200,1)
+    (unique,0x400,1) = INT_MULT (unique,0x300,1), (unique,0x4d700,1)
+    CF = INT_OR (unique,0x100,1), (unique,0x400,1)
+    (unique,0x4d800,1) = INT_EQUAL (unique,0xa1b00,4), 0x1
+    (unique,0x4d900,1) = INT_SLESS (unique,0xa1c00,4), 0x0
+    (unique,0x0,1) = COPY (unique,0x4d800,1)
+    (unique,0x100,1) = INT_MULT (unique,0x0,1), 0x0
+    (unique,0x200,1) = BOOL_NEGATE (unique,0x4d800,1)
+    (unique,0x300,1) = COPY (unique,0x200,1)
+    (unique,0x400,1) = INT_MULT (unique,0x300,1), (unique,0x4d900,1)
+    OF = INT_OR (unique,0x100,1), (unique,0x400,1)
+    (unique,0x49d00,1) = INT_NOTEQUAL (unique,0xa1b00,4), 0x0
     (unique,0x49f00,1) = INT_SLESS EAX, 0x0
     (unique,0x4a000,1) = BOOL_NEGATE (unique,0x49d00,1)
     (unique,0x4a100,1) = INT_AND (unique,0x4a000,1), SF
@@ -3053,17 +3064,16 @@ EXPECT=<<EOF
 jstring sym.Java_JNIFoo_nativeFoo(JNIEnv *env, jobject obj)
 {
     int64_t iVar1;
-    jstring pvVar2;
+    jstring pvStack_8;
     
+    pvStack_8 = (jstring)0x0;
     iVar1 = sym.imp.malloc(0x1e);
-    if (iVar1 == 0) {
-        pvVar2 = (jstring)0x0;
-    } else {
+    if (iVar1 != 0) {
         sym.imp.memset(iVar1, 0, 0x1e);
-        pvVar2 = (*(*env)->NewStringUTF)(env, "foo: Test program of JNI.\\n");
+        pvStack_8 = (*(*env)->NewStringUTF)(env, "foo: Test program of JNI.\\n");
         sym.imp.free(0x650);
     }
-    return pvVar2;
+    return pvStack_8;
 }
 EOF
 RUN

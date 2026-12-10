@@ -271,7 +271,7 @@ static void Decompile(RzCore *core, ut64 addr, DecompileMode mode, std::stringst
 	{
 		out_stream << "<result><function>";
 		XmlEncode enc(out_stream);
-		func->encode(enc, 0, true);
+		func->encode(enc, 0, true, false);
 		out_stream << "</function><code>";
 	}
 	switch(mode)

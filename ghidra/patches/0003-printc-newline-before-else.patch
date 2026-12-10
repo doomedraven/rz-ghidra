@@ -1,0 +1,51 @@
+From: rz-ghidra
+Subject: [PATCH] Decompiler: add PrintC::setNewlineBeforeElse formatting option
+
+Supports the ghidra.nl.else configuration option in rz-ghidra without
+duplicating PrintC::emitBlockIf().
+
+diff --git a/printc.cc b/printc.cc
+index 6ccbfd1a..58ab06dc 100644
+--- a/printc.cc
++++ b/printc.cc
+@@ -1654,6 +1654,7 @@ void PrintC::resetDefaultsPrintC(void)
+   option_brace_ifelse = Emit::same_line;
+   option_brace_loop = Emit::same_line;
+   option_brace_switch = Emit::same_line;
++  option_newline_before_else = true;
+   setCStyleComments();
+ }
+ 
+@@ -3050,7 +3051,11 @@ void PrintC::emitBlockIf(const BlockIf *bl)
+     emit->endBlock(id1);
+     emit->closeBraceIndent(CLOSE_CURLY, id);
+     if (mainType == FlowBlock::t_ifelse) {
+-      emit->tagLine();
++      if (option_newline_before_else) {
++	emit->tagLine();
++      } else {
++	emit->spaces(1);
++      }
+       emit->print(KEYWORD_ELSE,EmitMarkup::keyword_color);
+       FlowBlock *elseBlock = bl->getBlock(2);
+       FlowBlock::block_type type = elseBlock->getType();
+diff --git a/printc.hh b/printc.hh
+index 4263d31e..f25e1f1f 100644
+--- a/printc.hh
++++ b/printc.hh
+@@ -153,6 +153,7 @@ protected:
+   Emit::brace_style option_brace_ifelse;	///< How braces for if/else blocks are formatted
+   Emit::brace_style option_brace_loop;		///< How braces for loop blocks are formatted
+   Emit::brace_style option_brace_switch;	///< How braces for switch blocks are formatted
++  bool option_newline_before_else;	///< Emit a newline before 'else' if \b true
+   string nullToken;		///< Token to use for 'null'
+   string sizeSuffix;		///< Characters to print to indicate a \e long integer token
+   CommentSorter commsorter;	///< Container/organizer for comments in the current function
+@@ -250,6 +251,7 @@ public:
+   void setBraceFormatIfElse(Emit::brace_style style) { option_brace_ifelse = style; }	///< Set how if/else blocks are formatted
+   void setBraceFormatLoop(Emit::brace_style style) { option_brace_loop = style; }	///< Set how loop blocks are formatted
+   void setBraceFormatSwitch(Emit::brace_style style) { option_brace_switch = style; }	///< Set how switch blocks are formatted
++  void setNewlineBeforeElse(bool val) { option_newline_before_else = val; }	///< Toggle newline before 'else'
+   virtual ~PrintC(void) {}
+   virtual void resetDefaults(void);
+   virtual void initializeFromArchitecture(void);

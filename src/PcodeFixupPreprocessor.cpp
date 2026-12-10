@@ -21,7 +21,7 @@ void PcodeFixupPreprocessor::fixupSharedReturnJumpToRelocs(RzAnalysisFunction *f
 			// If the target location is a imported function, then do the patch.
 			RzBinReloc *reloc = rz_core_get_reloc_to(core, xref->to);
 			if (reloc != nullptr && reloc->import != nullptr)
-				func->getOverride().insertFlowOverride(Address(arch.getDefaultCodeSpace(), xref->from), Override::CALL_RETURN);
+				func->getOverride().insertFlowOverride(Address(arch.getDefaultCodeSpace(), xref->from), "callreturn");
 		}
 	});
 }

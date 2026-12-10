@@ -1,0 +1,19 @@
+From: rz-ghidra
+Subject: [PATCH] Sleigh: expose protected ParserContext::getBaseState accessor
+
+Used by SleighParserContext (BUILD_SLEIGH_PLUGIN=ON) to bind cached
+SleighInstructionPrototype root ConstructState trees.
+
+diff --git a/context.hh b/context.hh
+index abe1701d..b3d9d45b 100644
+--- a/context.hh
++++ b/context.hh
+@@ -124,6 +124,8 @@ private:
+   ConstructState *base_state;		///< Root node of the constructor tree
+   int4 alloc;				///< Number of unallocated ConstructState nodes remaining
+   int4 delayslot;			///< delayslot depth
++protected:
++  ConstructState **getBaseState(void) { return &base_state; }
+ public:
+   ParserContext(ContextCache *ccache,Translate *trans);	///< Constructor
+   ~ParserContext(void);					///< Destructor
