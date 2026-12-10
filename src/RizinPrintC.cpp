@@ -6,6 +6,7 @@
 
 #include <varnode.hh>
 #include <architecture.hh>
+#include <funcdata.hh>
 
 #include <rz_core.h>
 
@@ -28,8 +29,98 @@ PrintLanguage *RizinPrintCCapability::buildLanguage(Architecture *glb)
 }
 
 RizinPrintC::RizinPrintC(Architecture *g, const string &nm)
-	: PrintC(g, nm)
+	: PrintC(g, nm), option_space_after_comma(false)
 {
+}
+
+void RizinPrintC::setSpaceAfterComma(bool val)
+{
+	option_space_after_comma = val;
+	comma.print1 = val ? ", " : ",";
+}
+
+void RizinPrintC::resetDefaults(void)
+{
+	PrintC::resetDefaults();
+	setSpaceAfterComma(false);
+}
+
+void RizinPrintC::emitRizinPrototypeInputs(const FuncProto *proto)
+{
+	int4 sz = proto->numParams();
+
+	if(sz == 0)
+		emit->print(KEYWORD_VOID, EmitMarkup::keyword_color);
+	else
+	{
+		bool printComma = false;
+		for(int4 i = 0; i < sz; ++i)
+		{
+			if(printComma)
+			{
+				emit->print(COMMA);
+				if(option_space_after_comma)
+					emit->spaces(1);
+			}
+			ProtoParameter *param = proto->getParam(i);
+			if(isSet(hide_thisparam) && param->isThisPointer())
+				continue;
+			Symbol *sym = param->getSymbol();
+			printComma = true;
+			if(sym != (Symbol *)0)
+				emitVarDecl(sym);
+			else
+			{
+				// Emit type without name, if there is no backing symbol
+				pushTypeStart(param->getType(), true);
+				pushAtom(Atom(EMPTY_STRING, blanktoken, EmitMarkup::no_color));
+				pushTypeEnd(param->getType());
+				recurse();
+			}
+		}
+	}
+	if(proto->isDotdotdot())
+	{
+		if(sz != 0)
+		{
+			emit->print(COMMA);
+			if(option_space_after_comma)
+				emit->spaces(1);
+		}
+		emit->print(DOTDOTDOT);
+	}
+}
+
+void RizinPrintC::emitFunctionDeclaration(const Funcdata *fd)
+{
+	const FuncProto *proto = &fd->getFuncProto();
+	int4 id = emit->beginFuncProto();
+	emitPrototypeOutput(proto, fd);
+	emit->spaces(1);
+	if(option_convention)
+	{
+		if(proto->printModelInDecl())
+		{
+			Emit::syntax_highlight highlight = proto->isModelUnknown() ? Emit::error_color : Emit::keyword_color;
+			emit->print(proto->getModelName(), highlight);
+			emit->spaces(1);
+		}
+	}
+	int4 id1 = emit->openGroup();
+	emitSymbolScope(fd->getSymbol());
+	emit->tagFuncName(fd->getDisplayName(), EmitMarkup::funcname_color, fd, (PcodeOp *)0);
+	if(proto->isNoReturn())
+		emit->print(" noreturn ", EmitMarkup::no_color);
+
+	emit->spaces(function_call.spacing, function_call.bump);
+	int4 id2 = emit->openParen(OPEN_PAREN);
+	emit->spaces(0, function_call.bump);
+	pushScope(fd->getScopeLocal()); // Enter the function's scope for parameters
+	emitRizinPrototypeInputs(proto);
+	emit->closeParen(CLOSE_PAREN, id2);
+	emit->closeGroup(id1);
+
+	emit->endFuncProto(id);
 }
 
 void RizinPrintC::pushUnnamedLocation(const Address &addr, const Varnode *vn, const PcodeOp *op)

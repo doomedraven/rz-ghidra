@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
 #include "RizinArchitecture.h"
+#include "RizinPrintC.h"
 #include "CodeXMLParse.h"
 #include "ArchMap.h"
 #include "PcodeFixupPreprocessor.h"
@@ -186,7 +187,8 @@ static void ApplyPrintCConfig(RzConfig *cfg, PrintC *print_c)
 	else
 		print_c->setCStyleComments();
 
-	print_c->setSpaceAfterComma(true);
+	if(auto *rizin_print_c = dynamic_cast<RizinPrintC *>(print_c))
+		rizin_print_c->setSpaceAfterComma(true);
 
 	print_c->setBraceFormatFunction(cfg_var_nl_brace_fcn.Get(cfg) ? Emit::next_line : Emit::same_line);
 	print_c->setBraceFormatIfElse(cfg_var_nl_brace_ifelse.Get(cfg) ? Emit::next_line : Emit::same_line);
