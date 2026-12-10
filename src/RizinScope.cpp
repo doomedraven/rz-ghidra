@@ -906,9 +906,9 @@ LabSymbol *RizinScope::queryRizinFunctionLabel(const Address &addr) const
 	return cache->addCodeLabel(addr, label);
 }
 
-SymbolEntry *RizinScope::findAddr(const Address &addr, const Address &usepoint) const
+MapEntry *RizinScope::findAddr(const Address &addr, const Address &usepoint) const
 {
-	SymbolEntry *entry = cache->findAddr(addr,usepoint);
+	MapEntry *entry = cache->findAddr(addr,usepoint);
 	if(entry)
 		return entry->getAddr() == addr ? entry : nullptr;
 
@@ -922,9 +922,9 @@ SymbolEntry *RizinScope::findAddr(const Address &addr, const Address &usepoint) 
 	return (entry && entry->getAddr() == addr) ? entry : nullptr;
 }
 
-SymbolEntry *RizinScope::findContainer(const Address &addr, int4 size, const Address &usepoint) const
+MapEntry *RizinScope::findContainer(const Address &addr, int4 size, const Address &usepoint) const
 {
-	SymbolEntry *entry = cache->findClosestFit(addr, size, usepoint);
+	MapEntry *entry = cache->findClosestFit(addr, size, usepoint);
 
 	if(!entry)
 	{

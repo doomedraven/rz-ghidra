@@ -1,0 +1,9 @@
+# Ordered list of downstream patches applied to Ghidra's decompile/cpp at build time.
+# See ghidra/patches/README.md for rationale, upstream PR links, and upgrade instructions.
+0001-rangemap-insert-erase.patch
+0002-printc-emitlabel-invalid-addr.patch
+0003-printc-newline-before-else.patch
+0004-typefactory-protected-setfields.patch
+0005-sleigh-arch-shutdown-clear-descriptions.patch
+0006-parsercontext-protected-getbasestate.patch
+0007-slghscan-stoull-windows.patch

@@ -78,6 +78,7 @@ set(SOURCE_DECOMPILER_CXX
 	multiprecision.cc
 	modelrules.cc
 	constseq.cc
+	signature.cc
 	# callgraph.cc			// uncomment for debug
 	# ifacedecomp.cc		// uncomment for debug
 	# ifaceterm.cc			// uncomment for debug
@@ -99,7 +100,8 @@ set(SOURCE_GHIDRA_CXX
 		cpool_ghidra.cc
 		comment_ghidra.cc
 		inject_ghidra.cc
-		ghidra_translate.cc)
+		ghidra_translate.cc
+		signature_ghidra.cc)
 
 
 # for both rz-ghidra and sleighc
@@ -143,7 +145,47 @@ set(SLEIGH_COMPILER_SOURCE_YACC
 set(SLEIGH_COMPILER_SOURCE_FLEX
 		slghscan.l)
 
-set(SOURCE_DIR ghidra/Ghidra/Features/Decompiler/src/decompile/cpp)
+set(GHIDRA_ORIG_CPP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ghidra/Ghidra/Features/Decompiler/src/decompile/cpp")
+set(GHIDRA_PATCHES_DIR "${CMAKE_CURRENT_SOURCE_DIR}/patches")
+set(SOURCE_DIR "${CMAKE_CURRENT_BINARY_DIR}/cpp")
+
+# Re-configure automatically whenever the patch series or any patch file changes.
+set(GHIDRA_PATCH_DEPS "${GHIDRA_PATCHES_DIR}/series" "${CMAKE_CURRENT_SOURCE_DIR}/apply_patches.py")
+file(GLOB GHIDRA_PATCH_FILES "${GHIDRA_PATCHES_DIR}/*.patch")
+list(APPEND GHIDRA_PATCH_DEPS ${GHIDRA_PATCH_FILES})
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${GHIDRA_PATCH_DEPS})
+
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+	execute_process(
+		COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/apply_patches.py"
+			--src "${GHIDRA_ORIG_CPP_DIR}"
+			--dst "${SOURCE_DIR}"
+			--patches "${GHIDRA_PATCHES_DIR}"
+		RESULT_VARIABLE GHIDRA_PATCH_RES
+	)
+	if(NOT GHIDRA_PATCH_RES EQUAL 0)
+		message(FATAL_ERROR "Failed to apply Ghidra patches from ${GHIDRA_PATCHES_DIR}")
+	endif()
+else()
+	find_program(PATCH_EXECUTABLE patch REQUIRED)
+	file(REMOVE_RECURSE "${SOURCE_DIR}")
+	file(COPY "${GHIDRA_ORIG_CPP_DIR}/" DESTINATION "${SOURCE_DIR}")
+	file(STRINGS "${GHIDRA_PATCHES_DIR}/series" GHIDRA_SERIES_LINES)
+	foreach(patch_line ${GHIDRA_SERIES_LINES})
+		string(STRIP "${patch_line}" patch_name)
+		if(patch_name STREQUAL "" OR patch_name MATCHES "^#")
+			continue()
+		endif()
+		execute_process(
+			COMMAND "${PATCH_EXECUTABLE}" -p1 --batch --forward -d "${SOURCE_DIR}" -i "${GHIDRA_PATCHES_DIR}/${patch_name}"
+			RESULT_VARIABLE GHIDRA_PATCH_RES
+		)
+		if(NOT GHIDRA_PATCH_RES EQUAL 0)
+			message(FATAL_ERROR "Failed to apply Ghidra patch ${patch_name}")
+		endif()
+	endforeach()
+endif()
 
 ################################################################################
 
@@ -179,7 +221,7 @@ if(GENERATE_PARSERS)
 				set(yacc_prefix "${yacc_name}")
 			endif()
 			BISON_TARGET(${yacc_name}
-					"${CMAKE_CURRENT_SOURCE_DIR}/${SOURCE_DIR}/${yacc_file}"
+					"${SOURCE_DIR}/${yacc_file}"
 					"${CMAKE_CURRENT_BINARY_DIR}/bison/${yacc_name}.cpp"
 					COMPILE_FLAGS ${BISON_COMPILE_FLAGS})
 			list(APPEND ${OUT_VAR} "${BISON_${yacc_name}_OUTPUTS}")

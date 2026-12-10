@@ -1,0 +1,30 @@
+From: RizinOrg <info@rizin.re>
+Subject: [PATCH] slghscan: use std::stoull for 64-bit integer literals on Windows (LLP64)
+
+On 64-bit Windows (LLP64), unsigned long is 32 bits, so std::stoul overflows
+when sleighc compiles SLEIGH specifications containing 64-bit constants such as
+68000.sinc:2639 (0x400921FB4D12D84A:8). Use std::stoull so 64-bit uintb
+constants parse identically across LP64 and LLP64 platforms.
+
+--- a/slghscan.l
++++ b/slghscan.l
+@@ -461,7 +461,7 @@ int4 scan_number(char *numtext,SLEIGHSTYPE *lval,int4 radix,bool signednum)
+ {
+   uintb val;
+   try {
+-    val = std::stoul(numtext,(size_t *)0,radix);
++    val = std::stoull(numtext,(size_t *)0,radix);
+   }
+   catch(...) {
+     return BADINTEGER;
+--- a/slghscan.cc
++++ b/slghscan.cc
+@@ -1582,7 +1582,7 @@ int4 scan_number(char *numtext,SLEIGHSTYPE *lval,int4 radix,bool signednum)
+ {
+   uintb val;
+   try {
+-    val = std::stoul(numtext,(size_t *)0,radix);
++    val = std::stoull(numtext,(size_t *)0,radix);
+   }
+   catch(...) {
+     return BADINTEGER;

@@ -96,7 +96,7 @@ SleighParserContext *RizinSleigh::getParserContext(Address &addr, SleighInstruct
 SleighParserContext *RizinSleigh::newSleighParserContext(Address &addr, SleighInstructionPrototype *proto)
 {
 	SleighParserContext *pos = new SleighParserContext(&rizin_cache, this);
-	pos->initialize(1, 0, getConstantSpace());
+	pos->initialize(getConstantSpace(), 1);
 	pos->setAddr(addr);
 	pos->setPrototype(proto);
 	// resolve(*pos); // Resolve ALL the constructors involved in the instruction at this address

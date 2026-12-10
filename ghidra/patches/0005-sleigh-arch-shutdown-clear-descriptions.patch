@@ -1,0 +1,19 @@
+From: rz-ghidra
+Subject: [PATCH] Decompiler: clear language descriptions in SleighArchitecture::shutdown
+
+Allows rz-ghidra to re-scan SLEIGH directories when ghidra.sleighhome is
+changed at runtime.
+
+diff --git a/sleigh_arch.cc b/sleigh_arch.cc
+index 3ee5e859..b31d4a52 100644
+--- a/sleigh_arch.cc
++++ b/sleigh_arch.cc
+@@ -632,7 +632,7 @@ const vector<LanguageDescription> &SleighArchitecture::getDescriptions(void)
+ void SleighArchitecture::shutdown(void)
+ 
+ {
+-  // description.clear();  // static vector is destroyed by the normal exit handler
++  description.clear();  // static vector is destroyed by the normal exit handler
+ }
+ 
+ } // End namespace ghidra

@@ -1,0 +1,22 @@
+From: rz-ghidra
+Subject: [PATCH] Decompiler: guard PrintC::emitLabel against invalid entry address
+
+Upstream PR: https://github.com/NationalSecurityAgency/ghidra/pull/10457
+Prevents null AddrSpace dereference in addr.getShortcut() when a basic block
+has an invalid entry address.
+
+diff --git a/printc.cc b/printc.cc
+index 6ccbfd1a..6a29bb1a 100644
+--- a/printc.cc
++++ b/printc.cc
+@@ -3306,6 +3306,10 @@ void PrintC::emitLabel(const FlowBlock *bl)
+   if (bl == (FlowBlock *)0) return;
+   BlockBasic *bb = (BlockBasic *)bl->subBlock(0);
+   Address addr = bb->getEntryAddr();
++  if (addr.isInvalid()) {
++    emit->print("INVALID_ADDRESS");
++    return;
++  }
+   const AddrSpace *spc = addr.getSpace();
+   uintb off = addr.getOffset();
+   if (!bb->hasSpecialLabel()) {

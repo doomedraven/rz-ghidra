@@ -72,6 +72,10 @@ to enable the plugin:
 By default, the Cutter plugin is installed in an automatically chosen path in the current user's home directory.
 This path can be overriden with `-DCUTTER_INSTALL_PLUGDIR`.
 
+## Upgrading Ghidra
+
+`rz-ghidra` pins official `NationalSecurityAgency/ghidra` release tags in `ghidra/ghidra` and applies a minimal downstream patch queue (`ghidra/patches/`) into the build directory at configure time. See [ghidra/patches/README.md](ghidra/patches/README.md) for the active patch list, upstream PR tracking, and the Ghidra upgrade runbook.
+
 ## Versioning and Rizin Compatibility
 
 Rizin has a quickly evolving C API so it is necessary to be explicit about which versions
