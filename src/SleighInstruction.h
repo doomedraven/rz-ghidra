@@ -288,6 +288,7 @@ class RizinSleigh : public ghidra::Sleigh
 
 private:
 	ghidra::LoadImage *rizin_loader = nullptr;
+	ghidra::ContextCache rizin_cache;
 	mutable LRUCache<ghidra::uintm, SleighInstruction *> ins_cache;
 	mutable std::unordered_map<ghidra::uint4, SleighInstructionPrototype *> proto_cache;
 
@@ -295,10 +296,10 @@ private:
 	void generatePointer(const ghidra::VarnodeTpl *vntpl, ghidra::VarnodeData &vn, ghidra::ParserWalker &walker);
 
 public:
-	RizinSleigh(ghidra::LoadImage *ld, ghidra::ContextDatabase *c_db): rizin_loader(ld), Sleigh(ld, c_db) {}
+	RizinSleigh(ghidra::LoadImage *ld, ghidra::ContextDatabase *c_db): rizin_loader(ld), rizin_cache(c_db), Sleigh(ld, c_db) {}
 	~RizinSleigh() { clearCache(); }
 
-	void reset(ghidra::LoadImage *ld, ghidra::ContextDatabase *c_db) { rizin_loader = ld; Sleigh::reset(ld, c_db); }
+	void reset(ghidra::LoadImage *ld, ghidra::ContextDatabase *c_db) { rizin_loader = ld; rizin_cache = ghidra::ContextCache(c_db); Sleigh::reset(ld, c_db); }
 	void reconstructContext(ghidra::ParserContext &protoContext);
 	SleighParserContext *newSleighParserContext(ghidra::Address &addr, SleighInstructionPrototype *proto);
 	SleighParserContext *getParserContext(ghidra::Address &addr, SleighInstructionPrototype *proto);

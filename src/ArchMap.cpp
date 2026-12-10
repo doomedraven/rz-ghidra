@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
 #include "ArchMap.h"
+#include "RizinArchitecture.h"
 #include <error.hh>
 #include <map>
 #include <functional>
@@ -236,8 +237,8 @@ std::string CompilerFromCore(RzCore *core, const std::string &base_id,
 
 RZ_API std::string SleighIdFromCore(RzCore *core)
 {
-	SleighArchitecture::collectSpecFiles(std::cerr);
-	auto langs = SleighArchitecture::getLanguageDescriptions();
+	RizinArchitecture::collectSpecFiles(std::cerr);
+	auto langs = SleighArchitecture::getDescriptions();
 	const char *arch = rz_config_get(core->config, "asm.arch");
 	if (!strcmp(arch, "ghidra"))
 		return SleighIdFromSleighAsmConfig(rz_asm_get_cpu(core->rasm),
