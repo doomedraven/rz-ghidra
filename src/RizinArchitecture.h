@@ -26,6 +26,8 @@ class RizinArchitecture : public ghidra::SleighArchitecture
 		void loadRegisters(const ghidra::Translate *translate);
 
 	public:
+		using ghidra::SleighArchitecture::collectSpecFiles;
+
 		explicit RizinArchitecture(RzCore *core, const std::string &sleigh_id);
 
 		RzCoreMutex *getCore() { return &coreMutex; }

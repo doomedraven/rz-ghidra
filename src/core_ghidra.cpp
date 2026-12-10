@@ -260,6 +260,7 @@ static void Decompile(RzCore *core, ut64 addr, DecompileMode mode, std::stringst
 		case DecompileMode::OFFSET:
 		case DecompileMode::STATEMENTS:
 			arch.print->setMarkup(true);
+			arch.print->setPackedOutput(false);
 			break;
 		default:
 			break;
@@ -531,8 +532,8 @@ static void ListSleighLangs(RzCore *core)
 {
 	DecompilerLock lock(core);
 
-	SleighArchitecture::collectSpecFiles(std::cerr);
-	auto langs = SleighArchitecture::getLanguageDescriptions();
+	RizinArchitecture::collectSpecFiles(std::cerr);
+	auto langs = SleighArchitecture::getDescriptions();
 	if(langs.empty())
 	{
 		rz_cons_printf(core->cons, "No languages available, make sure %s is set correctly!\n", cfg_var_sleighhome.GetName());
