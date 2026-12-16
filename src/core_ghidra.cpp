@@ -208,6 +208,7 @@ static void Decompile(RzCore *core, ut64 addr, DecompileMode mode, std::stringst
 	arch.max_implied_ref = cfg_var_maximplref.Get(core->config);
 	arch.readonlypropagate = cfg_var_ropropagate.Get(core->config);
 	arch.setRawPtr(cfg_var_rawptr.Get(core->config));
+	arch.setTargetFunctionAddr(function->addr);
 	arch.init(store);
 	Funcdata *func = arch.symboltab->getGlobalScope()->findFunction(Address(arch.getDefaultCodeSpace(), function->addr));
 	arch.print->setOutputStream(&out_stream);

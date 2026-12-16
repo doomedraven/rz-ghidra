@@ -467,9 +467,13 @@ FunctionSymbol *RizinScope::registerFunction(RzAnalysisFunction *fcn) const
 		return true;
 	};
 
+	const bool isTargetFcn = arch->isTargetFunction(fcn->addr);
 	ParamActive params(false);
 
 	rz_pvector_foreach_cpp<RzAnalysisVar>(&fcn->vars, [&](RzAnalysisVar *var) {
+		const bool isArg = isEffectiveArg(var);
+		if(!isTargetFcn && !isArg)
+			return true;
 		std::string typeError;
 		Datatype *type = var->type ? arch->getTypeFactory()->fromRzType(var->type, &typeError) : nullptr;
 		if(!type)
@@ -488,7 +492,7 @@ FunctionSymbol *RizinScope::registerFunction(RzAnalysisFunction *fcn) const
 		}
 		var_types[var] = type;
 
-		if(!isEffectiveArg(var))
+		if(!isArg)
 			return true;
 		auto addr = addrForVar(var, true);
 		if(addr.isInvalid())
