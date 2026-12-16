@@ -22,6 +22,8 @@ class RizinArchitecture : public ghidra::SleighArchitecture
 		std::vector<std::string> warnings;
 
 		bool rawptr = false;
+		bool has_target_fcn = false;
+		ghidra::uintb target_fcn_addr = 0;
 
 		void loadRegisters(const ghidra::Translate *translate);
 
@@ -42,6 +44,8 @@ class RizinArchitecture : public ghidra::SleighArchitecture
 		ghidra::ContextDatabase *getContextDatabase();
 
 		void setRawPtr(bool rawptr) { this->rawptr = rawptr; }
+		void setTargetFunctionAddr(ghidra::uintb addr) { this->has_target_fcn = true; this->target_fcn_addr = addr; }
+		bool isTargetFunction(ghidra::uintb addr) const { return !has_target_fcn || addr == target_fcn_addr; }
 
 	protected:
 		ghidra::Translate *buildTranslator(ghidra::DocumentStorage &store) override;

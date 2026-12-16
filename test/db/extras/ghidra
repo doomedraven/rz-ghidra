@@ -2342,16 +2342,6 @@ CCu base64:Jg== @ 0x8048577
                     <addr space="stack" offset="0x4"/>
                     <rangelist/>
                   </mapsym>
-                  <mapsym>
-                    </symbol>
-                    <addr space="stack" offset="0xfffffff0"/>
-                    <rangelist/>
-                  </mapsym>
-                  <mapsym>
-                    </symbol>
-                    <addr space="stack" offset="0xfffffff4"/>
-                    <rangelist/>
-                  </mapsym>
                 </symbollist>
               </scope>
             </localdb>
@@ -3572,6 +3562,27 @@ EXPECT=<<EOF
     undefined var_28h [2];
     int8_t var_26h;
     sym.Aeropause(var_28h, param_1, param_2);
+EOF
+RUN
+
+NAME=Callee overlapping locals do not emit warnings in caller
+FILE=bins/dectest64
+CMDS=<<EOF
+s sym.Aeropause
+af
+afvs -0x28 var_28h int64_t
+afvs -0x26 var_26h int8_t
+s sym.main
+af
+echo -- caller --
+pdg ~Detected overlap
+echo -- callee --
+pdg @ sym.Aeropause ~Detected overlap
+EOF
+EXPECT=<<EOF
+-- caller --
+-- callee --
+// WARNING: [rz-ghidra] Detected overlap for variable var_26h
 EOF
 RUN
 
