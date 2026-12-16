@@ -28,11 +28,8 @@ jobs:
           submodules: recursive
 
       - name: Checkout doomedraven/rizin (agentic)
-        uses: actions/checkout@v4
-        with:
-          repository: doomedraven/rizin
-          ref: agentic
-          path: _rizin
+        run: |
+          git clone --depth 1 --branch agentic https://github.com/doomedraven/rizin.git _rizin
 
       - name: Install build dependencies
         run: |
@@ -80,6 +77,7 @@ jobs:
       - name: Run rz-ghidra test suite
         working-directory: test
         run: |
+          git clone --depth 1 https://github.com/rizinorg/rizin-testbins.git rizin-testbins
           export PATH="${{ github.workspace }}/_rizin_pfx/bin:${PATH}"
           export LD_LIBRARY_PATH="${{ github.workspace }}/_rizin_pfx/lib/x86_64-linux-gnu:${{ github.workspace }}/_rizin_pfx/lib"
-          rz-test -i db/extras/ghidra db/extras/asm_ghidra db/extras/analysis_ghidra
+          rz-test -L db/extras/ghidra db/extras/asm_ghidra db/extras/analysis_ghidra
