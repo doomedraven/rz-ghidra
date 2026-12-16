@@ -1,0 +1,85 @@
+name: Agentic CI
+
+on:
+  push:
+    branches:
+      - agentic
+      - agentic-staging
+  workflow_dispatch:
+
+concurrency:
+  group: agentic-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_MAXSIZE: 1G
+  CCACHE_NODIRECT: "1"
+  CCACHE_COMPILERCHECK: "%compiler% -v"
+  CCACHE_NOCOMPRESS: "1"
+
+jobs:
+  linux-agentic:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout rz-ghidra (agentic) with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Checkout doomedraven/rizin (agentic)
+        uses: actions/checkout@v4
+        with:
+          repository: doomedraven/rizin
+          ref: agentic
+          path: _rizin
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ccache cmake ninja-build meson pkg-config build-essential \
+            zlib1g-dev python3 flex bison
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: rz-ghidra-agentic-ccache-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'src/**', 'ghidra/patches/**') }}-${{ github.sha }}
+          restore-keys: |
+            rz-ghidra-agentic-ccache-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'src/**', 'ghidra/patches/**') }}-
+            rz-ghidra-agentic-ccache-${{ runner.os }}-
+
+      - name: Build and install doomedraven/rizin (agentic)
+        working-directory: _rizin
+        run: |
+          ccache -z
+          CC="ccache gcc" CXX="ccache g++" meson setup build \
+            --prefix="${{ github.workspace }}/_rizin_pfx" \
+            --buildtype=release \
+            -Denable_tests=false \
+            -Denable_rz_test=true \
+            -Dsubprojects_check=false
+          ninja -C build install
+
+      - name: Build and install rz-ghidra (agentic)
+        run: |
+          export PATH="${{ github.workspace }}/_rizin_pfx/bin:${PATH}"
+          export PKG_CONFIG_PATH="${{ github.workspace }}/_rizin_pfx/lib/x86_64-linux-gnu/pkgconfig:${{ github.workspace }}/_rizin_pfx/lib/pkgconfig"
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_INSTALL_PREFIX="${{ github.workspace }}/_rizin_pfx" \
+            -DBUILD_CUTTER_PLUGIN=OFF \
+            -DBUILD_SLEIGH_PLUGIN=ON \
+            -DGENERATE_PARSERS=ON
+          cmake --build build --target install
+          ccache -s
+
+      - name: Run rz-ghidra test suite
+        working-directory: test
+        run: |
+          export PATH="${{ github.workspace }}/_rizin_pfx/bin:${PATH}"
+          export LD_LIBRARY_PATH="${{ github.workspace }}/_rizin_pfx/lib/x86_64-linux-gnu:${{ github.workspace }}/_rizin_pfx/lib"
+          rz-test -i db/extras/ghidra db/extras/asm_ghidra db/extras/analysis_ghidra
