@@ -3525,3 +3525,34 @@ EXPECT=<<EOF
 EOF
 RUN
 
+NAME=pdgj versioned schema v1 with function metadata and line offsets
+FILE=bins/dectest32
+CMDS=<<EOF
+s main
+af
+e ghidra.json.schema=1
+pdgj~{schema_version}
+pdgj~{function.name}
+EOF
+EXPECT=<<EOF
+1
+main
+EOF
+RUN
+
+NAME=pdgj max_bbs guardrail triggers structured error
+FILE=bins/dectest32
+CMDS=<<EOF
+s sym.PrintAmbassador
+af
+e ghidra.json.schema=1
+e ghidra.max_bbs=1
+pdgj~{schema_version}
+pdgj~{guardrail}
+EOF
+EXPECT=<<EOF
+1
+true
+EOF
+RUN
+

@@ -21,6 +21,7 @@
 
 #include <rz_core.h>
 
+#include <cstring>
 #include <vector>
 #include <mutex>
 
@@ -152,6 +153,8 @@ static ConfigInt  cfg_var_maximplref      ("maximplref",   2,        "Maximum nu
 static ConfigBool cfg_var_rawptr          ("rawptr",       true,     "Show unknown globals as raw addresses instead of variables");
 static ConfigBool cfg_var_ropropagate     ("ropropagate",  true,     "Propagate read-only memory locations as constants");
 static ConfigBool cfg_var_verbose         ("verbose",      true,     "Show verbose warning messages while decompiling");
+static ConfigInt  cfg_var_max_bbs         ("max_bbs",      0,        "Maximum number of basic blocks allowed for decompilation (0 = unlimited)");
+static ConfigInt  cfg_var_json_schema     ("json.schema",  0,        "JSON output schema version for pdgj (0 = legacy, 1 = versioned with function metadata and line offsets)");
 
 class DecompilerLock
 {
@@ -203,6 +206,10 @@ static void Decompile(RzCore *core, ut64 addr, DecompileMode mode, std::stringst
 	RzAnalysisFunction *function = rz_analysis_get_fcn_in(core->analysis, addr, RZ_ANALYSIS_FCN_TYPE_NULL);
 	if(!function)
 		throw LowlevelError("No function at this offset");
+	const ut64 max_bbs = cfg_var_max_bbs.Get(core->config);
+	const size_t bb_count = function->bbs ? rz_pvector_len(function->bbs) : 0;
+	if(max_bbs > 0 && bb_count > max_bbs)
+		throw LowlevelError("Function exceeds ghidra.max_bbs limit (" + std::to_string(bb_count) + " > " + std::to_string(max_bbs) + ")");
 	RizinArchitecture arch(core, cfg_var_sleighid.Get(core->config));
 	DocumentStorage store;
 	arch.max_implied_ref = cfg_var_maximplref.Get(core->config);
@@ -321,6 +328,124 @@ RZ_API RzAnnotatedCode *rz_ghidra_decompile_annotated_code(RzCore *core, ut64 ad
 #endif
 }
 
+static void PrintDecompiledJsonV1(RzCore *core, RzAnnotatedCode *code)
+{
+	PJ *pj = pj_new();
+	if(!pj)
+		return;
+	pj_o(pj);
+	pj_ki(pj, "schema_version", 1);
+
+	RzAnalysisFunction *fcn = rz_analysis_get_fcn_in(core->analysis, core->offset, RZ_ANALYSIS_FCN_TYPE_NULL);
+	if(fcn)
+	{
+		pj_ko(pj, "function");
+		pj_ks(pj, "name", fcn->name ? fcn->name : "");
+		pj_kn(pj, "addr", fcn->addr);
+		pj_kn(pj, "size", rz_analysis_function_realsize(fcn));
+		pj_kn(pj, "bb_count", fcn->bbs ? (ut64)rz_pvector_len(fcn->bbs) : 0);
+		pj_end(pj);
+	}
+
+	pj_ks(pj, "code", code->code ? code->code : "");
+
+	// Stable 1-based line-to-address mapping
+	RzVector *line_offsets = rz_annotated_code_line_offsets(code);
+	pj_ka(pj, "lines");
+	const char *text = code->code ? code->code : "";
+	const char *line_start = text;
+	size_t line_idx = 0;
+	while(*line_start)
+	{
+		const char *nl = strchr(line_start, '\n');
+		size_t line_len = nl ? (size_t)(nl - line_start) : strlen(line_start);
+		pj_o(pj);
+		pj_kn(pj, "line", (ut64)(line_idx + 1));
+		if(line_offsets && line_idx < line_offsets->len)
+		{
+			ut64 off = *(ut64 *)rz_vector_index_ptr(line_offsets, line_idx);
+			if(off != UT64_MAX)
+				pj_kn(pj, "offset", off);
+			else
+				pj_knull(pj, "offset");
+		}
+		else
+		{
+			pj_knull(pj, "offset");
+		}
+		std::string line_str(line_start, line_len);
+		pj_ks(pj, "text", line_str.c_str());
+		pj_end(pj);
+		line_idx++;
+		if(!nl)
+			break;
+		line_start = nl + 1;
+	}
+	pj_end(pj);
+	rz_vector_free(line_offsets);
+
+	pj_ka(pj, "annotations");
+	for(size_t i = 0; i < code->annotations.len; i++)
+	{
+		const auto *annotation = reinterpret_cast<const RzCodeAnnotation *>(rz_vector_index_ptr(&code->annotations, i));
+		pj_o(pj);
+		pj_kn(pj, "start", (ut64)annotation->start);
+		pj_kn(pj, "end", (ut64)annotation->end);
+		switch(annotation->type)
+		{
+			case RZ_CODE_ANNOTATION_TYPE_OFFSET:
+				pj_ks(pj, "type", "offset");
+				pj_kn(pj, "offset", annotation->offset.offset);
+				break;
+			case RZ_CODE_ANNOTATION_TYPE_FUNCTION_NAME:
+				pj_ks(pj, "type", "function_name");
+				pj_ks(pj, "name", annotation->reference.name ? annotation->reference.name : "");
+				pj_kn(pj, "offset", annotation->reference.offset);
+				break;
+			case RZ_CODE_ANNOTATION_TYPE_GLOBAL_VARIABLE:
+				pj_ks(pj, "type", "global_variable");
+				pj_kn(pj, "offset", annotation->reference.offset);
+				break;
+			case RZ_CODE_ANNOTATION_TYPE_CONSTANT_VARIABLE:
+				pj_ks(pj, "type", "constant_variable");
+				pj_kn(pj, "offset", annotation->reference.offset);
+				break;
+			case RZ_CODE_ANNOTATION_TYPE_LOCAL_VARIABLE:
+				pj_ks(pj, "type", "local_variable");
+				pj_ks(pj, "name", annotation->variable.name ? annotation->variable.name : "");
+				break;
+			case RZ_CODE_ANNOTATION_TYPE_FUNCTION_PARAMETER:
+				pj_ks(pj, "type", "function_parameter");
+				pj_ks(pj, "name", annotation->variable.name ? annotation->variable.name : "");
+				break;
+			case RZ_CODE_ANNOTATION_TYPE_SYNTAX_HIGHLIGHT: {
+				pj_ks(pj, "type", "syntax_highlight");
+				const char *type_str = nullptr;
+				switch(annotation->syntax_highlight.type)
+				{
+					case RZ_SYNTAX_HIGHLIGHT_TYPE_KEYWORD: type_str = "keyword"; break;
+					case RZ_SYNTAX_HIGHLIGHT_TYPE_COMMENT: type_str = "comment"; break;
+					case RZ_SYNTAX_HIGHLIGHT_TYPE_DATATYPE: type_str = "datatype"; break;
+					case RZ_SYNTAX_HIGHLIGHT_TYPE_FUNCTION_NAME: type_str = "function_name"; break;
+					case RZ_SYNTAX_HIGHLIGHT_TYPE_FUNCTION_PARAMETER: type_str = "function_parameter"; break;
+					case RZ_SYNTAX_HIGHLIGHT_TYPE_LOCAL_VARIABLE: type_str = "local_variable"; break;
+					case RZ_SYNTAX_HIGHLIGHT_TYPE_CONSTANT_VARIABLE: type_str = "constant_variable"; break;
+					case RZ_SYNTAX_HIGHLIGHT_TYPE_GLOBAL_VARIABLE: type_str = "global_variable"; break;
+				}
+				if(type_str)
+					pj_ks(pj, "syntax_highlight", type_str);
+				break;
+			}
+		}
+		pj_end(pj);
+	}
+	pj_end(pj);
+
+	pj_end(pj);
+	rz_cons_printf(core->cons, "%s\n", pj_string(pj));
+	pj_free(pj);
+}
+
 static void DecompileCmd(RzCore *core, DecompileMode mode)
 {
 	DecompilerLock lock(core);
@@ -348,7 +473,10 @@ static void DecompileCmd(RzCore *core, DecompileMode mode)
 				rz_core_annotated_code_print_comment_cmds(code, core->cons);
 				break;
 			case DecompileMode::JSON:
-				rz_core_annotated_code_print_json(code, core->cons);
+				if(cfg_var_json_schema.Get(core->config) >= 1)
+					PrintDecompiledJsonV1(core, code);
+				else
+					rz_core_annotated_code_print_json(code, core->cons);
 				break;
 			case DecompileMode::XML:
 				out_stream << "</code></result>";
@@ -369,6 +497,11 @@ static void DecompileCmd(RzCore *core, DecompileMode mode)
 			if(!pj)
 				return;
 			pj_o(pj);
+			if(cfg_var_json_schema.Get(core->config) >= 1)
+			{
+				pj_ki(pj, "schema_version", 1);
+				pj_kb(pj, "guardrail", error.explain.find("ghidra.max_bbs") != std::string::npos);
+			}
 			pj_k(pj, "errors");
 			pj_a(pj);
 			pj_s(pj, s.c_str());
