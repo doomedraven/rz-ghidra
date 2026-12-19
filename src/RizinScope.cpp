@@ -149,10 +149,16 @@ static bool isGolangNonFunctionSymbol(const char *name)
 		"go:func.",
 		"go.buildid",
 		"go:buildid",
+		"go.buildinfo",
+		"go:buildinfo",
 		"go.cuinfo.",
 		"go:cuinfo.",
 		"go.typelink",
 		"go:typelink",
+		"go.main.inittask",
+		"go:main.inittask",
+		"go.info.",
+		"go:info.",
 	};
 	for (const char *pfx : non_func_prefixes) {
 		if (!strncmp(name, pfx, strlen(pfx))) {
@@ -194,6 +200,40 @@ static bool hasAbi0Suffix(const char *name)
 	}
 	size_t len = strlen(name);
 	return len > 5 && !strcmp(name + len - 5, ".abi0");
+}
+
+/**
+ * \brief Check whether \p flag or any sibling flag at \p offset carries a Go `.abi0` suffix.
+ *
+ * `pclntab` flags (`sym.go.*`) omit the `.abi0` suffix present on sibling ELF/Mach-O
+ * symbol flags at the same address, so all flags at \p offset are checked.
+ *
+ * \param flags RzFlag database to inspect
+ * \param offset Address of the symbol flag
+ * \param flag Primary flag being registered
+ * \return true if \p flag or a sibling flag at \p offset ends with `.abi0`
+ */
+static bool hasAbi0FlagAt(RzFlag *flags, ut64 offset, const RzFlagItem *flag)
+{
+	if (flag && (hasAbi0Suffix(flag->name) || hasAbi0Suffix(flag->realname))) {
+		return true;
+	}
+	if (!flags) {
+		return false;
+	}
+	const RzList *list = rz_flag_get_list(flags, offset);
+	if (!list) {
+		return false;
+	}
+	RzListIter *it;
+	void *pos;
+	rz_list_foreach (list, it, pos) {
+		auto *item = reinterpret_cast<const RzFlagItem *>(pos);
+		if (hasAbi0Suffix(item->name) || hasAbi0Suffix(item->realname)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 /**
@@ -655,9 +695,10 @@ FunctionSymbol *RizinScope::registerFunction(RzAnalysisFunction *fcn) const
 	if(extraPop == ProtoModel::extrapop_unknown)
 		extraPop = arch->translate->getDefaultSize();
 	const bool isNoReturn = fcn->is_noreturn ||
+		rz_analysis_noreturn_at(core->analysis, fcn->addr) ||
 		(((fcn->name && !strncmp(fcn->name, "sym.go.", 7)) ||
 		  (fcn->cc && !strncmp(fcn->cc, "golang", 6))) &&
-		 isGolangNoReturnSymbol(fcn->name));
+		 (isGolangNoReturnSymbol(fcn->name) || isGolangNoReturnSymbol(fcn_name)));
 	auto prototypeElement = child(functionElement, "prototype", {
 			{ "extrapop", to_string(extraPop) },
 			{ "model", proto ? proto->getName() : "unknown" },
@@ -730,7 +771,7 @@ Symbol *RizinScope::registerFlag(RzFlagItem *flag) const
 			if (fsym) {
 				FuncProto &fproto = fsym->getFunction()->getFuncProto();
 				ProtoModel *proto = nullptr;
-				if (hasAbi0Suffix(flag->name) || hasAbi0Suffix(flag->realname)) {
+				if (hasAbi0FlagAt(core->flags, flag->offset, flag)) {
 					proto = arch->protoModelFromRizinCC("golang_abi0");
 				} else if (is_go_cc) {
 					proto = arch->protoModelFromRizinCC(default_cc);

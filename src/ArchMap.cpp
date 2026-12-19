@@ -213,18 +213,16 @@ std::string CompilerFromCore(RzCore *core, const std::string &base_id,
 			     const std::vector<LanguageDescription> &langs)
 {
 	RzBinObject *bobj = rz_bin_cur_object(core->bin);
-	if (!bobj)
-		return std::string();
-	const RzBinInfo *info = rz_bin_object_get_info(bobj);
-	if (!info)
-		return std::string();
+	const RzBinInfo *info = bobj ? rz_bin_object_get_info(bobj) : nullptr;
+	const char *default_cc = core->analysis ? rz_analysis_cc_default(core->analysis) : nullptr;
+	const bool is_go = (info && info->lang && RZ_STR_EQ(info->lang, "go")) ||
+		(default_cc && !strncmp(default_cc, "golang", 6));
 
-	if (info->lang && RZ_STR_EQ(info->lang, "go") &&
-	    LanguageHasCompiler(base_id, "golang", langs)) {
+	if (is_go && LanguageHasCompiler(base_id, "golang", langs)) {
 		return "golang";
 	}
 
-	if (!info->rclass)
+	if (!info || !info->rclass)
 		return std::string();
 
 	auto comp_it = compiler_map.find(info->rclass);

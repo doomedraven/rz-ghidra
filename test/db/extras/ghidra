@@ -3525,3 +3525,41 @@ EXPECT=<<EOF
 EOF
 RUN
 
+NAME=Golang compiler spec from analysis.cc without Go binary language
+FILE=malloc://0x40
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e analysis.cc=golang
+pdgss
+EOF
+EXPECT=<<EOF
+x86:LE:64:default:golang
+EOF
+RUN
+
+NAME=Golang analyzed function noreturn via realname
+FILE=rizin-testbins/golang/go-re-sample-linux-amd64-go121
+CMDS=<<EOF
+e analysis.cc=golang
+e asm.flags.real=true
+fs symbols
+f- sym.os.Exit
+f sym.go.aliased_exit 1 @ 0x479680
+fN sym.go.aliased_exit os.Exit
+af @ 0x479680
+afc golang @ 0x479680
+s sym.main.main
+af
+afc golang
+pdg ~WARNING,os.Exit
+EOF
+EXPECT=<<EOF
+    // WARNING: Subroutine does not return
+        os.Exit(1);
+    // WARNING: Subroutine does not return
+    // WARNING: Subroutine does not return
+        os.Exit(1);
+EOF
+RUN
+
