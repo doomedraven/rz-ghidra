@@ -3525,3 +3525,33 @@ EXPECT=<<EOF
 EOF
 RUN
 
+NAME=Delphi 2-2007 x86-32 borlanddelphi compiler spec and borland CC (bdc1.ex)
+FILE=rizin-testbins/pe/bdc1.ex
+CMDS=<<EOF
+e analysis.cc=borland
+pdgss
+s 0x403730
+af
+afc borland
+pdg ~Matching calling convention borland
+EOF
+EXPECT=<<EOF
+x86:LE:32:default:borlanddelphi
+EOF
+RUN
+
+NAME=Delphi 2009+ x86-32 borlanddelphi compiler spec and borland CC (keygen.exe)
+FILE=rizin-testbins/pe/keygen.exe
+CMDS=<<EOF
+e analysis.cc=borland
+pdgss
+s 0x404eb0
+af
+afc borland
+pdg ~Matching calling convention borland
+EOF
+EXPECT=<<EOF
+x86:LE:32:default:borlanddelphi
+EOF
+RUN
+
