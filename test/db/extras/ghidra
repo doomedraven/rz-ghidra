@@ -3525,3 +3525,17 @@ EXPECT=<<EOF
 EOF
 RUN
 
+NAME=Explicit DWARF struct member offsets and void callable fields
+FILE=rizin-testbins/elf/dwarf_go_tree
+CMDS=<<EOF
+aaa
+s 0x431e00
+pdg ~elem,isSelect,releaseSudog
+EOF
+EXPECT=<<EOF
+void abi0 dbg.runtime.releaseSudog(runtime.sudog *s)
+    if (s->elem != (void *)0x0) {
+    if (s->isSelect != false) {
+EOF
+RUN
+
