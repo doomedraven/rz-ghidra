@@ -30,7 +30,8 @@ static const std::map<std::string, std::string> cc_map = {
 		{ "arm32", "__stdcall" },
 		{ "arm16", "__stdcall" }, /* not actually __stdcall */
 		{ "golang", "abi-internal" },
-		{ "golang_abi0", "abi0" }
+		{ "golang_abi0", "abi0" },
+		{ "swift", "__swiftcall" }
 };
 
 std::string FilenameFromCore(RzCore *core)

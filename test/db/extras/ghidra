@@ -3525,3 +3525,34 @@ EXPECT=<<EOF
 EOF
 RUN
 
+NAME=Swift x86-64 swift compiler spec and swiftcall CC (swift-main)
+FILE=rizin-testbins/mach0/swift-main
+CMDS=<<EOF
+e analysis.cc=swift
+pdgss
+s 0x1000015e0
+af
+afc swift
+pdg ~Matching calling convention swift
+EOF
+EXPECT=<<EOF
+x86:LE:64:default:swift
+EOF
+RUN
+
+NAME=Swift ARM64 swift compiler spec and swiftcall CC (swift-bin-multi-inherit)
+FILE=rizin-testbins/mach0/swift-bin-multi-inherit
+CMDS=<<EOF
+e analysis.cc=swift
+pdgss
+s 0x100003370
+af
+afc swift
+pdg ~Matching calling convention swift
+EOF
+EXPECT=<<EOF
+AARCH64:LE:64:v8A:swift
+EOF
+RUN
+
+
