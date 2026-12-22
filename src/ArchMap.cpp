@@ -223,6 +223,11 @@ std::string CompilerFromCore(RzCore *core, const std::string &base_id,
 		return "golang";
 	}
 
+	const bool is_delphi = (info && info->lang && RZ_STR_EQ(info->lang, "pascal")) ||
+		(default_cc && RZ_STR_EQ(default_cc, "borland"));
+	if (is_delphi && LanguageHasCompiler(base_id, "borlanddelphi", langs)) {
+		return "borlanddelphi";
+	}
 	if (!info || !info->rclass)
 		return std::string();
 

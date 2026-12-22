@@ -29,6 +29,7 @@ static const std::map<std::string, std::string> cc_map = {
 		{ "arm64", "__cdecl" },
 		{ "arm32", "__stdcall" },
 		{ "arm16", "__stdcall" }, /* not actually __stdcall */
+		{ "borland", "__register" },
 		{ "golang", "abi-internal" },
 		{ "golang_abi0", "abi0" }
 };
