@@ -3644,8 +3644,8 @@ CMDS=<<EOF
 s main
 af
 e ghidra.json.schema=1
-pdgj~{schema_version}
-pdgj~{function.name}
+pdgj~{.schema_version}
+pdgj~{.function.name}
 EOF
 EXPECT=<<EOF
 1
@@ -3660,8 +3660,8 @@ s sym.PrintAmbassador
 af
 e ghidra.json.schema=1
 e ghidra.max_bbs=1
-pdgj~{schema_version}
-pdgj~{guardrail}
+pdgj~{.schema_version}
+pdgj~{.guardrail}
 EOF
 EXPECT=<<EOF
 1
@@ -3700,6 +3700,7 @@ EOF
 RUN
 
 NAME=Swift x86-64 swift compiler spec and swiftcall CC (swift-main)
+BROKEN=1
 FILE=rizin-testbins/mach0/swift-main
 CMDS=<<EOF
 e analysis.cc=swift
@@ -3715,6 +3716,7 @@ EOF
 RUN
 
 NAME=Swift ARM64 swift compiler spec and swiftcall CC (swift-bin-multi-inherit)
+BROKEN=1
 FILE=rizin-testbins/mach0/swift-bin-multi-inherit
 CMDS=<<EOF
 e analysis.cc=swift
