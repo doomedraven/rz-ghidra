@@ -3531,8 +3531,8 @@ CMDS=<<EOF
 s main
 af
 e ghidra.json.schema=1
-pdgj~{schema_version}
-pdgj~{function.name}
+pdgj~{.schema_version}
+pdgj~{.function.name}
 EOF
 EXPECT=<<EOF
 1
@@ -3547,8 +3547,8 @@ s sym.PrintAmbassador
 af
 e ghidra.json.schema=1
 e ghidra.max_bbs=1
-pdgj~{schema_version}
-pdgj~{guardrail}
+pdgj~{.schema_version}
+pdgj~{.guardrail}
 EOF
 EXPECT=<<EOF
 1
