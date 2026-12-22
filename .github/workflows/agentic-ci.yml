@@ -27,42 +27,87 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Checkout doomedraven/rizin (agentic)
+      - name: Resolve doomedraven/rizin and ghidra SHAs
+        id: refs
         run: |
-          git clone --depth 1 --branch agentic https://github.com/doomedraven/rizin.git _rizin
+          rizin_sha=$(git ls-remote https://github.com/doomedraven/rizin.git refs/heads/agentic | cut -f1)
+          test -n "${rizin_sha}"
+          ghidra_sha=$(git rev-parse HEAD:ghidra/ghidra)
+          test -n "${ghidra_sha}"
+          echo "rizin_sha=${rizin_sha}" >> "${GITHUB_OUTPUT}"
+          echo "ghidra_sha=${ghidra_sha}" >> "${GITHUB_OUTPUT}"
+          echo "rizin=${rizin_sha} ghidra=${ghidra_sha}"
 
       - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             ccache cmake ninja-build meson pkg-config build-essential \
-            zlib1g-dev python3 flex bison
+            zlib1g-dev libpcre2-dev libzstd-dev liblz4-dev liblzma-dev libxxhash-dev \
+            python3 flex bison
+
+      - name: Restore cached rizin prefix
+        id: rizin_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ github.workspace }}/_rizin_pfx
+          key: rizin-pfx-${{ runner.os }}-${{ steps.refs.outputs.rizin_sha }}
+
+      - name: Restore cached SLEIGH specs
+        id: sleigh_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ github.workspace }}/_sleigh_cache
+          key: rz-ghidra-sleigh-${{ runner.os }}-${{ steps.refs.outputs.ghidra_sha }}-${{ hashFiles('ghidra/CMakeLists.txt', 'ghidra/patches/**') }}
 
       - name: Restore ccache
-        uses: actions/cache@v4
+        id: ccache
+        uses: actions/cache/restore@v4
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: rz-ghidra-agentic-ccache-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'src/**', 'ghidra/patches/**') }}-${{ github.sha }}
+          key: rz-ghidra-agentic-ccache-${{ runner.os }}-${{ steps.refs.outputs.rizin_sha }}-${{ hashFiles('CMakeLists.txt', 'src/**', 'ghidra/patches/**') }}-${{ github.sha }}
           restore-keys: |
-            rz-ghidra-agentic-ccache-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'src/**', 'ghidra/patches/**') }}-
+            rz-ghidra-agentic-ccache-${{ runner.os }}-${{ steps.refs.outputs.rizin_sha }}-${{ hashFiles('CMakeLists.txt', 'src/**', 'ghidra/patches/**') }}-
+            rz-ghidra-agentic-ccache-${{ runner.os }}-${{ steps.refs.outputs.rizin_sha }}-
             rz-ghidra-agentic-ccache-${{ runner.os }}-
 
       - name: Build and install doomedraven/rizin (agentic)
-        working-directory: _rizin
+        if: steps.rizin_cache.outputs.cache-hit != 'true'
         run: |
+          git clone --depth 1 --branch agentic https://github.com/doomedraven/rizin.git _rizin
+          cd _rizin
+          mkdir -p "${CCACHE_DIR}"
           ccache -z
           CC="ccache gcc" CXX="ccache g++" meson setup build \
             --prefix="${{ github.workspace }}/_rizin_pfx" \
             --buildtype=release \
             -Denable_tests=false \
             -Denable_rz_test=true \
-            -Dsubprojects_check=false
+            -Dsubprojects_check=false \
+            -Duse_sys_zlib=auto \
+            -Duse_sys_pcre2=auto \
+            -Duse_sys_libzstd=auto \
+            -Duse_sys_lz4=auto \
+            -Duse_sys_lzma=auto \
+            -Duse_sys_xxhash=auto
           ninja -C build install
+
+      - name: Save rizin prefix cache
+        if: steps.rizin_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ github.workspace }}/_rizin_pfx
+          key: rizin-pfx-${{ runner.os }}-${{ steps.refs.outputs.rizin_sha }}
 
       - name: Build and install rz-ghidra (agentic)
         run: |
+          mkdir -p "${CCACHE_DIR}"
           export PATH="${{ github.workspace }}/_rizin_pfx/bin:${PATH}"
           export PKG_CONFIG_PATH="${{ github.workspace }}/_rizin_pfx/lib/x86_64-linux-gnu/pkgconfig:${{ github.workspace }}/_rizin_pfx/lib/pkgconfig"
+          build_slaspecs="ON"
+          if [ "${{ steps.sleigh_cache.outputs.cache-hit }}" = "true" ]; then
+            build_slaspecs="OFF"
+          fi
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
@@ -70,9 +115,30 @@ jobs:
             -DCMAKE_INSTALL_PREFIX="${{ github.workspace }}/_rizin_pfx" \
             -DBUILD_CUTTER_PLUGIN=OFF \
             -DBUILD_SLEIGH_PLUGIN=ON \
+            -DBUILD_SLASPECS="${build_slaspecs}" \
             -DGENERATE_PARSERS=ON
           cmake --build build --target install
+          if [ "${build_slaspecs}" = "ON" ]; then
+            sleigh_dir=$(find "${{ github.workspace }}/_rizin_pfx" -type d -name rz_ghidra_sleigh -print -quit)
+            test -n "${sleigh_dir}"
+            rm -rf "${{ github.workspace }}/_sleigh_cache"
+            cp -a "${sleigh_dir}" "${{ github.workspace }}/_sleigh_cache"
+          fi
           ccache -s
+
+      - name: Save SLEIGH specs cache
+        if: steps.sleigh_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ github.workspace }}/_sleigh_cache
+          key: rz-ghidra-sleigh-${{ runner.os }}-${{ steps.refs.outputs.ghidra_sha }}-${{ hashFiles('ghidra/CMakeLists.txt', 'ghidra/patches/**') }}
+
+      - name: Save ccache (including on failure)
+        if: always() && steps.refs.outputs.rizin_sha != '' && steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: rz-ghidra-agentic-ccache-${{ runner.os }}-${{ steps.refs.outputs.rizin_sha }}-${{ hashFiles('CMakeLists.txt', 'src/**', 'ghidra/patches/**') }}-${{ github.sha }}
 
       - name: Run rz-ghidra test suite
         working-directory: test
@@ -80,4 +146,5 @@ jobs:
           git clone --depth 1 https://github.com/rizinorg/rizin-testbins.git rizin-testbins
           export PATH="${{ github.workspace }}/_rizin_pfx/bin:${PATH}"
           export LD_LIBRARY_PATH="${{ github.workspace }}/_rizin_pfx/lib/x86_64-linux-gnu:${{ github.workspace }}/_rizin_pfx/lib"
+          export SLEIGHHOME="${{ github.workspace }}/_sleigh_cache"
           rz-test -L db/extras/ghidra db/extras/asm_ghidra db/extras/analysis_ghidra
