@@ -228,6 +228,12 @@ std::string CompilerFromCore(RzCore *core, const std::string &base_id,
 	if (is_delphi && LanguageHasCompiler(base_id, "borlanddelphi", langs)) {
 		return "borlanddelphi";
 	}
+
+	const bool is_swift = (info && info->lang && strstr(info->lang, "swift")) ||
+		(default_cc && RZ_STR_EQ(default_cc, "swift"));
+	if (is_swift && LanguageHasCompiler(base_id, "swift", langs)) {
+		return "swift";
+	}
 	if (!info || !info->rclass)
 		return std::string();
 
