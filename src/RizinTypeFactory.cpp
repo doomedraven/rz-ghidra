@@ -4,6 +4,7 @@
 #include "RizinTypeFactory.h"
 #include "RizinArchitecture.h"
 
+#include <algorithm>
 #include <rz_core.h>
 #include <rz_type.h>
 
@@ -37,9 +38,16 @@ Datatype *RizinTypeFactory::addRizinStruct(RzBaseType *type, StackTypes &stack_t
 		} else {
 			prototypes.erase(r);
 		}
-		void *it;
 		RzTypeDB *typedb = rz_analysis_get_type_db(core->analysis);
+		bool has_explicit_offsets = false;
 		rz_vector_foreach_cpp<RzTypeStructMember>(&type->struct_data.members, [&](RzTypeStructMember *member) {
+			if(member && member->offset > 0)
+				has_explicit_offsets = true;
+		});
+
+		size_t idx = 0;
+		rz_vector_foreach_cpp<RzTypeStructMember>(&type->struct_data.members, [&](RzTypeStructMember *member) {
+			size_t cur_idx = idx++;
 			if(!member->type || !member->name)
 				return;
 			Datatype *member_type = fromRzType(member->type, nullptr, &stack_types);
@@ -51,27 +59,78 @@ Datatype *RizinTypeFactory::addRizinStruct(RzBaseType *type, StackTypes &stack_t
 				rz_mem_free(tstr);
 				return;
 			}
+			ut64 member_bits = rz_type_db_get_bitsize(typedb, member->type);
+			ut64 member_size = member_bits > 0 ? (member_bits + 7) / 8 : (ut64)member_type->getSize();
+			if(member_size == 0)
+			{
+				return;
+			}
+
+			// Respect explicit byte member->offset from Rizin (DWARF, BTF, act class layouts, COM vtables),
+			// while falling back to packed sequential offsets for structs whose members all leave offset == 0.
+			ut64 field_offset = offset;
+			if(has_explicit_offsets && (cur_idx == 0 || member->offset > 0))
+			{
+				field_offset = member->offset;
+			}
 
 			// TODO: fix this super obsolete array stuff in struct sdb
 			// if(elements > 0)
 			// 	memberType = getTypeArray(elements, memberType);
 
 			TypeField tf = {
-				(int4)offset, // id = offset by default
-				(int4)offset, // Currently, this is 0 most of the time: member->offset,
+				(int4)field_offset, // id = offset by default
+				(int4)field_offset,
 				std::string(member->name),
 				member_type
 			};
 			fields.push_back(tf);
 
-			// TODO: right now, we track member offset ourselves
-			// which means all structs are assumed to be packed.
-			// This should be changed if there is a clear notion of the offset in rizin at some point.
-			offset += rz_type_db_get_bitsize(typedb, member->type) / 8;
+			offset = field_offset + member_size;
 		});
+
+		if(has_explicit_offsets && fields.size() > 1)
+		{
+			std::stable_sort(fields.begin(), fields.end(), [](const TypeField &a, const TypeField &b) {
+				return a.offset < b.offset;
+			});
+			std::vector<TypeField> non_overlapping;
+			non_overlapping.reserve(fields.size());
+			int4 cur_end = 0;
+			for(const auto &tf : fields)
+			{
+				int4 fsize = tf.type ? tf.type->getSize() : 0;
+				if(fsize <= 0 || tf.offset < cur_end)
+				{
+					continue;
+				}
+				non_overlapping.push_back(tf);
+				cur_end = tf.offset + fsize;
+			}
+			fields.swap(non_overlapping);
+		}
+
+		ut64 max_end = 0;
+		for(const auto &tf : fields)
+		{
+			ut64 end = (ut64)tf.offset + (ut64)(tf.type ? tf.type->getSize() : 0);
+			if(end > max_end)
+			{
+				max_end = end;
+			}
+		}
+		if(type->size > 0)
+		{
+			ut64 explicit_bytes = (type->size + 7) / 8;
+			if(explicit_bytes > max_end)
+			{
+				max_end = explicit_bytes;
+			}
+		}
+
 		std::vector<TypeBitField> bitfields;
 		int4 align = 1; // TODO: take this from rizin if available in the future
-		int4 size = offset + rz_num_align_delta(offset, align);
+		int4 size = (int4)(max_end + rz_num_align_delta(max_end, align));
 		setFields(fields, bitfields, r, size, align, 0);
 		return r;
 	}
@@ -284,6 +343,10 @@ Datatype *RizinTypeFactory::fromRzTypeInternal(const RzType *ctype, string *erro
 				outtype = fromRzTypeInternal(callable->ret, error, stack_types, prototype, refd);
 				if(!outtype)
 					return nullptr;
+			}
+			else
+			{
+				outtype = getTypeVoid();
 			}
 			std::vector<Datatype *> intypes;
 			if(!rz_pvector_foreach_cpp<RzCallableArg>(callable->args, [&](RzCallableArg *arg) {
