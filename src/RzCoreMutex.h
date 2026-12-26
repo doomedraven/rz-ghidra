@@ -29,6 +29,7 @@ class RzCoreMutex
 		void sleepEnd();
 		void sleepEndForce();
 		void sleepBegin();
+		RzCore *rawCore() const { return _core; }
 };
 
 class RzCoreLock

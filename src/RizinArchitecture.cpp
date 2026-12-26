@@ -11,11 +11,18 @@
 
 #include <funcdata.hh>
 #include <coreaction.hh>
+#include <rz_core.h>
 
 #include <iostream>
 #include <cassert>
 
 using namespace ghidra;
+
+bool RizinArchitecture::checkInterrupt(void) const
+{
+	RzCore *core = coreMutex.rawCore();
+	return core && core->intr && rz_interrupt_is_breaked(core->intr);
+}
 
 // maps rizin calling conventions to decompiler proto models
 static const std::map<std::string, std::string> cc_map = {

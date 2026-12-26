@@ -37,6 +37,7 @@ Patches are applied in the exact order listed in `series`:
 | `0005-sleigh-arch-shutdown-clear-descriptions.patch` | `sleigh_arch.cc` | Uncomment `description.clear()` in `SleighArchitecture::shutdown()` so changing `ghidra.sleighhome` at runtime re-scans SLEIGH specs. | Downstream-only | Upstream provides a public reset/clear method for `description` |
 | `0006-parsercontext-protected-getbasestate.patch` | `context.hh` | Expose `protected: ConstructState **getBaseState()` for `SleighParserContext` (`BUILD_SLEIGH_PLUGIN=ON`). | Downstream-only | Upstream exposes a protected accessor or `SleighInstruction` stops binding `base_state` |
 | `0007-slghscan-stoull-windows.patch` | `slghscan.l`, `slghscan.cc` | Use `std::stoull()` instead of `std::stoul()` in `scan_number()` so 64-bit SLEIGH constants (e.g. `68000.sinc:2639`) do not overflow on 64-bit Windows (LLP64). | [NationalSecurityAgency/ghidra#10458](https://github.com/NationalSecurityAgency/ghidra/pull/10458) | Merged into pinned Ghidra release |
+| `0008-architecture-check-interrupt.patch` | `architecture.hh`, `action.cc`, `flow.cc` | Add virtual `Architecture::checkInterrupt()` checked in `Action::perform()`, `ActionPool::apply()`, and `FlowInfo::fallthru()`/`generateOps()` so `cmd.timeout` and `SIGINT` cooperatively abort decompilation via `LowlevelError`. | Downstream-only (candidate to upstream) | Upstream adds cooperative cancellation hook |
 
 ## Legacy fork commits removed
 

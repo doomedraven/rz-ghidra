@@ -7,3 +7,4 @@
 0005-sleigh-arch-shutdown-clear-descriptions.patch
 0006-parsercontext-protected-getbasestate.patch
 0007-slghscan-stoull-windows.patch
+0008-architecture-check-interrupt.patch

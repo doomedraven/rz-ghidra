@@ -1,0 +1,77 @@
+From: rz-ghidra
+Subject: [PATCH] Decompiler: add cooperative Architecture::checkInterrupt() hook
+
+Allows embedding hosts (such as rz-ghidra under cmd.timeout or SIGINT) to
+abort long-running flow recovery and decompiler action/rule passes cleanly
+via LowlevelError instead of requiring external process termination.
+
+diff --git a/action.cc b/action.cc
+index 11111111..22222222 100644
+--- a/action.cc
++++ b/action.cc
+@@ -301,6 +301,9 @@ int4 Action::perform(Funcdata &data)
+   int4 res;
+ 
+   do {
++    if (data.getArch()->checkInterrupt()) {
++      throw LowlevelError("Decompilation interrupted");
++    }
+     switch(status) {
+     case status_start:
+       count = 0;		// No changes made yet by this action
+@@ -881,8 +884,13 @@ int4 ActionPool::apply(Funcdata &data)
+     op_state = data.beginOpAll();	// Initialize the derived action
+     rule_index = 0;
+   }
+-  for(;op_state!=data.endOpAll();)
++  uint4 iter_count = 0;
++  for(;op_state!=data.endOpAll();) {
++	  if ((++iter_count & 63) == 0 && data.getArch()->checkInterrupt()) {
++		  throw LowlevelError("Decompilation interrupted");
++	  }
+ 	  if (0!=processOp((*op_state).second,data)) return -1;
++  }
+ 
+   return 0;			// Indicate successful completion
+ }
+diff --git a/architecture.hh b/architecture.hh
+index 11111111..22222222 100644
+--- a/architecture.hh
++++ b/architecture.hh
+@@ -247,6 +247,10 @@ public:
+   /// Write the given message to a registered stream.
+   /// \param message is the error message
+   virtual void printWarning(const string &message) const=0;
++
++  /// \brief Check whether the embedding host requested cooperative interruption
++  /// \return \b true if decompilation should abort
++  virtual bool checkInterrupt(void) const { return false; }
+   virtual void encode(Encoder &encoder) const;		///< Encode \b this architecture to a stream
+   virtual void restoreXml(DocumentStorage &store);	///< Restore the Architecture state from XML documents
+   virtual void nameFunction(const Address &addr,string &name) const;	///< Pick a default name for a function
+diff --git a/flow.cc b/flow.cc
+index 11111111..22222222 100644
+--- a/flow.cc
++++ b/flow.cc
+@@ -567,7 +567,11 @@ void FlowInfo::fallthru(void)
+   bool startbasic = true;
+   bool fallthruflag;
+   
++  uint4 steps = 0;
+   for(;;) {
++    if ((++steps & 63) == 0 && glb->checkInterrupt()) {
++      throw LowlevelError("Decompilation interrupted");
++    }
+     curaddr = addrlist.back();
+     addrlist.pop_back();
+     fallthruflag = processInstruction(curaddr,startbasic);
+@@ -795,6 +799,9 @@ void FlowInfo::generateOps(void)
+     injectPcode();
+   do {
+     while(!tablelist.empty()) {	// For each jumptable found
++      if (glb->checkInterrupt()) {
++	throw LowlevelError("Decompilation interrupted");
++      }
+       vector<JumpTable *> newTables;
+       recoverJumpTables(newTables, notreached);
+       tablelist.clear();

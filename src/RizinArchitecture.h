@@ -46,6 +46,7 @@ class RizinArchitecture : public ghidra::SleighArchitecture
 		void setRawPtr(bool rawptr) { this->rawptr = rawptr; }
 		void setTargetFunctionAddr(ghidra::uintb addr) { this->has_target_fcn = true; this->target_fcn_addr = addr; }
 		bool isTargetFunction(ghidra::uintb addr) const { return !has_target_fcn || addr == target_fcn_addr; }
+		bool checkInterrupt(void) const override;
 
 	protected:
 		ghidra::Translate *buildTranslator(ghidra::DocumentStorage &store) override;

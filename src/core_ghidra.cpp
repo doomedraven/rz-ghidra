@@ -176,6 +176,23 @@ class DecompilerLock
 		}
 };
 
+class InterruptBreakGuard
+{
+	private:
+		RzInterrupt *intr;
+	public:
+		explicit InterruptBreakGuard(RzCore *core) : intr(core ? core->intr : nullptr)
+		{
+			if(intr)
+				rz_interrupt_break_push(intr, nullptr, nullptr);
+		}
+		~InterruptBreakGuard()
+		{
+			if(intr)
+				rz_interrupt_break_pop(intr);
+		}
+};
+
 enum class DecompileMode { DEFAULT, XML, DEBUG_XML, OFFSET, STATEMENTS, JSON };
 
 //#define DEBUG_EXCEPTIONS
@@ -212,6 +229,9 @@ static void Decompile(RzCore *core, ut64 addr, DecompileMode mode, std::stringst
 	const size_t bb_count = function->bbs ? rz_pvector_len(function->bbs) : 0;
 	if(max_bbs > 0 && bb_count > max_bbs)
 		throw LowlevelError("Function exceeds ghidra.max_bbs limit (" + std::to_string(bb_count) + " > " + std::to_string(max_bbs) + ")");
+	InterruptBreakGuard break_guard(core);
+	if(core->intr && rz_interrupt_is_breaked(core->intr))
+		throw LowlevelError("Decompilation interrupted");
 	RizinArchitecture arch(core, cfg_var_sleighid.Get(core->config));
 	DocumentStorage store;
 	arch.max_implied_ref = cfg_var_maximplref.Get(core->config);
@@ -245,6 +265,7 @@ static void Decompile(RzCore *core, ut64 addr, DecompileMode mode, std::stringst
 	catch(const LowlevelError &error)
 	{
 		arch.getCore()->sleepEndForce();
+		arch.clearAnalysis(func);
 		throw error;
 	}
 #endif
@@ -450,7 +471,7 @@ static void PrintDecompiledJsonV1(RzCore *core, RzAnnotatedCode *code)
 	pj_free(pj);
 }
 
-static void DecompileCmd(RzCore *core, DecompileMode mode)
+static RzCmdStatus DecompileCmd(RzCore *core, DecompileMode mode)
 {
 	DecompilerLock lock(core);
 
@@ -490,21 +511,24 @@ static void DecompileCmd(RzCore *core, DecompileMode mode)
 				break;
 		}
 		rz_annotated_code_free(code);
+		return RZ_CMD_STATUS_OK;
 #ifndef DEBUG_EXCEPTIONS
 	}
 	catch(const LowlevelError &error)
 	{
+		const bool interrupted = error.explain == "Decompilation interrupted";
 		std::string s = "Ghidra Decompiler Error: " + error.explain;
 		if(mode == DecompileMode::JSON)
 		{
 			PJ *pj = pj_new ();
 			if(!pj)
-				return;
+				return RZ_CMD_STATUS_ERROR;
 			pj_o(pj);
 			if(cfg_var_json_schema.Get(core->config) >= 1)
 			{
 				pj_ki(pj, "schema_version", 1);
 				pj_kb(pj, "guardrail", error.explain.find("ghidra.max_bbs") != std::string::npos);
+				pj_kb(pj, "interrupted", interrupted);
 			}
 			pj_k(pj, "errors");
 			pj_a(pj);
@@ -514,8 +538,16 @@ static void DecompileCmd(RzCore *core, DecompileMode mode)
 			rz_cons_printf(core->cons, "%s\n", pj_string (pj));
 			pj_free(pj);
 		}
-		else
+		else if(!interrupted)
+		{
 			eprintf("%s\n", s.c_str());
+		}
+		if(interrupted)
+		{
+			RZ_LOG_ERROR("%s\n", s.c_str());
+			return RZ_CMD_STATUS_ERROR;
+		}
+		return RZ_CMD_STATUS_OK;
 	}
 #endif
 }
@@ -770,8 +802,7 @@ static const RzCmdDescHelp pdg_help = with(RzCmdDescHelp,
 );
 
 static RzCmdStatus pdg_handler(RzCore *core, int argc, const char **argv) {
-	DecompileCmd(core, DecompileMode::DEFAULT);
-	return RZ_CMD_STATUS_OK;
+	return DecompileCmd(core, DecompileMode::DEFAULT);
 }
 
 static const RzCmdDescHelp pdgd_help = with(RzCmdDescHelp,
@@ -780,8 +811,7 @@ static const RzCmdDescHelp pdgd_help = with(RzCmdDescHelp,
 );
 
 static RzCmdStatus pdgd_handler(RzCore *core, int argc, const char **argv) {
-	DecompileCmd(core, DecompileMode::DEBUG_XML);
-	return RZ_CMD_STATUS_OK;
+	return DecompileCmd(core, DecompileMode::DEBUG_XML);
 }
 
 static const RzCmdDescHelp pdgx_help = with(RzCmdDescHelp,
@@ -790,8 +820,7 @@ static const RzCmdDescHelp pdgx_help = with(RzCmdDescHelp,
 );
 
 static RzCmdStatus pdgx_handler(RzCore *core, int argc, const char **argv) {
-	DecompileCmd(core, DecompileMode::XML);
-	return RZ_CMD_STATUS_OK;
+	return DecompileCmd(core, DecompileMode::XML);
 }
 
 static const RzCmdDescHelp pdgj_help = with(RzCmdDescHelp,
@@ -800,8 +829,7 @@ static const RzCmdDescHelp pdgj_help = with(RzCmdDescHelp,
 );
 
 static RzCmdStatus pdgj_handler(RzCore *core, int argc, const char **argv) {
-	DecompileCmd(core, DecompileMode::JSON);
-	return RZ_CMD_STATUS_OK;
+	return DecompileCmd(core, DecompileMode::JSON);
 }
 
 static const RzCmdDescHelp pdgo_help = with(RzCmdDescHelp,
@@ -810,8 +838,7 @@ static const RzCmdDescHelp pdgo_help = with(RzCmdDescHelp,
 );
 
 static RzCmdStatus pdgo_handler(RzCore *core, int argc, const char **argv) {
-	DecompileCmd(core, DecompileMode::OFFSET);
-	return RZ_CMD_STATUS_OK;
+	return DecompileCmd(core, DecompileMode::OFFSET);
 }
 
 static const RzCmdDescHelp pdgs_help = with(RzCmdDescHelp,
@@ -870,8 +897,7 @@ static const RzCmdDescHelp pdgstar_help = with(RzCmdDescHelp,
 );
 
 static RzCmdStatus pdgstar_handler(RzCore *core, int argc, const char **argv) {
-	DecompileCmd(core, DecompileMode::STATEMENTS);
-	return RZ_CMD_STATUS_OK;
+	return DecompileCmd(core, DecompileMode::STATEMENTS);
 }
 
 void rz_ghidra_lib_init(void)
