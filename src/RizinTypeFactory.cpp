@@ -45,9 +45,7 @@ Datatype *RizinTypeFactory::addRizinStruct(RzBaseType *type, StackTypes &stack_t
 				has_explicit_offsets = true;
 		});
 
-		size_t idx = 0;
 		rz_vector_foreach_cpp<RzTypeStructMember>(&type->struct_data.members, [&](RzTypeStructMember *member) {
-			size_t cur_idx = idx++;
 			if(!member->type || !member->name)
 				return;
 			Datatype *member_type = fromRzType(member->type, nullptr, &stack_types);
@@ -68,11 +66,7 @@ Datatype *RizinTypeFactory::addRizinStruct(RzBaseType *type, StackTypes &stack_t
 
 			// Respect explicit byte member->offset from Rizin (DWARF, BTF, act class layouts, COM vtables),
 			// while falling back to packed sequential offsets for structs whose members all leave offset == 0.
-			ut64 field_offset = offset;
-			if(has_explicit_offsets && (cur_idx == 0 || member->offset > 0))
-			{
-				field_offset = member->offset;
-			}
+			ut64 field_offset = has_explicit_offsets ? member->offset : offset;
 
 			// TODO: fix this super obsolete array stuff in struct sdb
 			// if(elements > 0)
@@ -135,7 +129,12 @@ Datatype *RizinTypeFactory::addRizinStruct(RzBaseType *type, StackTypes &stack_t
 		return r;
 	}
 
-	catch(std::invalid_argument &e)
+	catch(const LowlevelError &e)
+	{
+		arch->addWarning(std::string("Failed to load struct ") + type->name + ", " + e.explain);
+		return nullptr;
+	}
+	catch(const std::invalid_argument &e)
 	{
 		arch->addWarning(std::string("Failed to load struct ") + type->name);
 		return nullptr;
