@@ -8,21 +8,20 @@ using namespace ghidra;
 
 SleighInstructionPrototype *RizinSleigh::getPrototype(SleighInstruction *context)
 {
-	SleighInstructionPrototype *new_proto = new SleighInstructionPrototype(this, context);
+	std::unique_ptr<SleighInstructionPrototype> new_proto(new SleighInstructionPrototype(this, context));
 	uint4 hash = new_proto->hashCode;
 
-	if(proto_cache.find(hash) == proto_cache.end())
+	auto it = proto_cache.find(hash);
+	if(it == proto_cache.end())
 	{
 		new_proto->cacheTreeInfo();
-		proto_cache[hash] = new_proto;
-	}
-	else
-	{
-		delete new_proto;
-		new_proto = proto_cache[hash];
+		SleighInstructionPrototype *raw = new_proto.get();
+		proto_cache.emplace(hash, raw);
+		new_proto.release();
+		return raw;
 	}
 
-	return new_proto;
+	return it->second;
 }
 
 SleighInstruction *RizinSleigh::getInstruction(Address &addr)
@@ -86,22 +85,22 @@ void RizinSleigh::reconstructContext(ParserContext &protoContext)
 
 SleighParserContext *RizinSleigh::getParserContext(Address &addr, SleighInstructionPrototype *proto)
 {
-	SleighParserContext *pos = newSleighParserContext(addr, proto);
+	std::unique_ptr<SleighParserContext> pos(newSleighParserContext(addr, proto));
 	reconstructContext(*pos);
 	resolveHandles(*pos);
 
-	return pos;
+	return pos.release();
 }
 
 SleighParserContext *RizinSleigh::newSleighParserContext(Address &addr, SleighInstructionPrototype *proto)
 {
-	SleighParserContext *pos = new SleighParserContext(&rizin_cache, this);
+	std::unique_ptr<SleighParserContext> pos(new SleighParserContext(&rizin_cache, this));
 	pos->initialize(getConstantSpace(), 1);
 	pos->setAddr(addr);
 	pos->setPrototype(proto);
 	// resolve(*pos); // Resolve ALL the constructors involved in the instruction at this address
 	// resolveHandles(*pos); // Resolve handles (assuming Constructors already resolved)
-	return pos;
+	return pos.release();
 }
 
 void RizinSleigh::resolve(SleighParserContext &pos) const
@@ -461,7 +460,7 @@ SleighInstructionPrototype::FlowFlags SleighInstructionPrototype::gatherFlags(Fl
 	if(curlist.empty())
 		return curflags;
 
-	SleighParserContext *pos = inst->getParserContext();
+	std::unique_ptr<SleighParserContext> pos(inst->getParserContext());
 	pos->applyCommits();
 	pos->clearCommits();
 
@@ -469,7 +468,7 @@ SleighInstructionPrototype::FlowFlags SleighInstructionPrototype::gatherFlags(Fl
 	{
 		if((rec->flowFlags & FLOW_CROSSBUILD) != 0)
 		{
-			SleighParserWalker walker(pos);
+			SleighParserWalker walker(pos.get());
 			walker.subTreeState(rec->addressnode);
 
 			VarnodeTpl *vn = rec->op->getIn(0);
@@ -477,10 +476,9 @@ SleighInstructionPrototype::FlowFlags SleighInstructionPrototype::gatherFlags(Fl
 			uintb addr = spc->wrapOffset(vn->getOffset().fix(walker));
 
 			Address newaddr(spc, addr);
-			SleighParserContext *crosscontext = inst->getParserContext(newaddr);
+			std::unique_ptr<SleighParserContext> crosscontext(inst->getParserContext(newaddr));
 			int newsecnum = rec->op->getIn(1)->getOffset().getReal();
 			curflags = crosscontext->getPrototype()->gatherFlags(curflags, inst, newsecnum);
-			delete crosscontext;
 		}
 		else
 		{
@@ -488,8 +486,6 @@ SleighInstructionPrototype::FlowFlags SleighInstructionPrototype::gatherFlags(Fl
 			curflags = FlowFlags(curflags | rec->flowFlags);
 		}
 	}
-
-	delete pos;
 
 	return curflags;
 }
@@ -506,7 +502,7 @@ void SleighInstructionPrototype::gatherFlows(std::vector<Address> &res, SleighIn
 	if(curlist.empty())
 		return;
 
-	SleighParserContext *parsecontext = inst->getParserContext();
+	std::unique_ptr<SleighParserContext> parsecontext(inst->getParserContext());
 	parsecontext->applyCommits();
 	parsecontext->clearCommits();
 
@@ -514,7 +510,7 @@ void SleighInstructionPrototype::gatherFlows(std::vector<Address> &res, SleighIn
 	{
 		if((rec->flowFlags & FLOW_CROSSBUILD) != 0)
 		{
-			SleighParserWalker walker(parsecontext);
+			SleighParserWalker walker(parsecontext.get());
 			walker.subTreeState(rec->addressnode);
 
 			VarnodeTpl *vn = rec->op->getIn(0);
@@ -522,10 +518,9 @@ void SleighInstructionPrototype::gatherFlows(std::vector<Address> &res, SleighIn
 			uintb addr = spc->wrapOffset(vn->getOffset().fix(walker));
 
 			Address newaddr(spc, addr);
-			SleighParserContext *crosscontext = inst->getParserContext(newaddr);
+			std::unique_ptr<SleighParserContext> crosscontext(inst->getParserContext(newaddr));
 			int newsecnum = rec->op->getIn(1)->getOffset().getReal();
 			crosscontext->getPrototype()->gatherFlows(res, inst, newsecnum);
-			delete crosscontext;
 		}
 		else if((rec->flowFlags & (FLOW_JUMPOUT | FLOW_CALL)) != 0)
 		{
@@ -537,8 +532,6 @@ void SleighInstructionPrototype::gatherFlows(std::vector<Address> &res, SleighIn
 			}
 		}
 	}
-
-	delete parsecontext;
 }
 
 Address SleighInstructionPrototype::getHandleAddr(FixedHandle &hand, AddrSpace *curSpace)
@@ -614,6 +607,7 @@ void RizinSleigh::clearCache()
 	ins_cache.clear();
 	for(auto p = proto_cache.begin(); p != proto_cache.end(); ++p)
 		delete p->second;
+	proto_cache.clear();
 }
 
 FlowType SleighInstruction::getFlowType()

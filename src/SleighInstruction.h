@@ -7,6 +7,7 @@
 
 #include <vector>
 #include <unordered_set>
+#include <memory>
 #include "architecture.hh"
 #include "sleigh_arch.hh"
 #include "crc32.hh"
@@ -420,9 +421,16 @@ public:
 		rootState.hand.space = rootState.hand.offset_space = rootState.hand.temp_space = nullptr;
 		rootState.hand.size = rootState.hand.offset_offset = rootState.hand.offset_size = rootState.hand.temp_offset = 0;
 
-		SleighParserContext *protoContext = sleigh->newSleighParserContext(inst->baseaddr, this);
-		sleigh->resolve(*protoContext);
-		delete protoContext;
+		try
+		{
+			std::unique_ptr<SleighParserContext> protoContext(sleigh->newSleighParserContext(inst->baseaddr, this));
+			sleigh->resolve(*protoContext);
+		}
+		catch(...)
+		{
+			clearRootState(&rootState);
+			throw;
+		}
 		hashCode = hashConstructState(&rootState, 0x56c93c59);
 		// std::cerr << inst->baseaddr << ": 0x" << hex << hashCode << std::endl;
 

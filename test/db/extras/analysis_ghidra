@@ -262,3 +262,20 @@ wx 3d5f0500
 ao 1
 EOF
 RUN
+
+NAME=Switch asm.cpu re-init clears proto_cache without double-free
+FILE=malloc://2048
+EXPECT=<<EOF
+type: mov
+type: rpush
+EOF
+CMDS=<<EOF
+e asm.arch=ghidra
+e asm.cpu=x86:LE:32:default:gcc
+wx 89e1
+ao | grep type
+e asm.cpu=x86:LE:32:default:windows
+wx 55
+ao | grep type
+EOF
+RUN
