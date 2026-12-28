@@ -20,7 +20,7 @@ using namespace ghidra;
 
 bool RizinArchitecture::checkInterrupt(void) const
 {
-	RzCore *core = coreMutex.rawCore();
+	RzCoreLock core(&coreMutex);
 	return core && core->intr && rz_interrupt_is_breaked(core->intr);
 }
 

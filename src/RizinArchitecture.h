@@ -15,7 +15,7 @@ typedef struct rz_core_t RzCore;
 class RizinArchitecture : public ghidra::SleighArchitecture
 {
 	private:
-		RzCoreMutex coreMutex;
+		mutable RzCoreMutex coreMutex;
 
 		RizinTypeFactory *rizinTypeFactory = nullptr;
 		std::map<std::string, ghidra::VarnodeData> registers;

@@ -11,13 +11,19 @@ RzCoreMutex::RzCoreMutex(RzCore *core) : caffeine_level(1), bed(nullptr), _core(
 {
 }
 
+RzCoreMutex::~RzCoreMutex()
+{
+	sleepEndForce();
+}
+
 void RzCoreMutex::sleepEnd()
 {
 	assert(caffeine_level >= 0);
 	caffeine_level++;
 	if(caffeine_level == 1)
 	{
-		rz_interrupt_sleep_end(_core->intr, bed);
+		if(_core)
+			rz_interrupt_sleep_end(_core->intr, bed);
 		bed = nullptr;
 	}
 }
@@ -33,6 +39,6 @@ void RzCoreMutex::sleepBegin()
 {
 	assert(caffeine_level > 0);
 	caffeine_level--;
-	if(caffeine_level == 0)
+	if(caffeine_level == 0 && _core)
 		bed = rz_interrupt_sleep_begin(_core->intr);
 }

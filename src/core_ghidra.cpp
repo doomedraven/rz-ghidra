@@ -262,11 +262,11 @@ static void Decompile(RzCore *core, ut64 addr, DecompileMode mode, std::stringst
 		res = action->perform(*func);
 #ifndef DEBUG_EXCEPTIONS
 	}
-	catch(const LowlevelError &error)
+	catch(...)
 	{
 		arch.getCore()->sleepEndForce();
 		arch.clearAnalysis(func);
-		throw error;
+		throw;
 	}
 #endif
 	arch.getCore()->sleepEnd();
