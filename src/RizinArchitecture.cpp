@@ -103,7 +103,10 @@ void RizinArchitecture::loadRegisters(const Translate *translate)
 
 Address RizinArchitecture::registerAddressFromRizinReg(const char *regname)
 {
-	loadRegisters(translate);
+	if(!regname)
+		return Address();
+	if(registers.empty())
+		loadRegisters(translate);
 	auto it = registers.find(regname);
 	if(it == registers.end())
 		it = registers.find(lowercase(regname));

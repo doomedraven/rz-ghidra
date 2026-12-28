@@ -476,7 +476,7 @@ std::string SleighAsm::getSleighHome(RzConfig *cfg)
 #endif
 
 	path = rz_str_home(".local/share/rizin/rz-pm/git/ghidra");
-	if(rz_file_is_directory(path))
+	if(path && rz_file_is_directory(path))
 	{
 		if(cfg)
 			rz_config_set(cfg, varname, path);
@@ -485,7 +485,10 @@ std::string SleighAsm::getSleighHome(RzConfig *cfg)
 		return res;
 	}
 	else
+	{
+		rz_mem_free((void *)path);
 		throw LowlevelError("No Sleigh Home found!");
+	}
 }
 
 int SleighAsm::disassemble(RzAsmOp *op, ut64 offset, const ut8 *buf, size_t size)

@@ -622,12 +622,15 @@ FunctionSymbol *RizinScope::registerFunction(RzAnalysisFunction *fcn) const
 	});
 
 	// Add placeholder args in gaps
-	for(size_t i=0; i<argsByIndex.size(); i++)
+	size_t usedIdx = 0;
+	for(int4 trialIdx = 0; trialIdx < params.getNumTrials() && usedIdx < argsByIndex.size(); trialIdx++)
 	{
+		const auto &trial = params.getTrial(trialIdx);
+		if(!trial.isUsed())
+			continue;
+		const size_t i = usedIdx++;
 		if(argsByIndex[i])
 			continue;
-
-		auto trial = params.getTrial(i);
 
 		Datatype *type = arch->types->getBase(trial.getSize(), TYPE_UNKNOWN);
 		if(!type)

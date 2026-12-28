@@ -3496,9 +3496,9 @@ afva
 pdg ~sym.main.main,arg_8h
 EOF
 EXPECT=<<EOF
-int64_t sym.main.main(undefined8 placeholder_0, int64_t arg2, int64_t arg3, int64_t arg4, int64_t arg5, int64_t arg6,
+int64_t sym.main.main(int64_t placeholder_0, int64_t arg2, int64_t arg3, int64_t arg4, int64_t arg5, int64_t arg6,
                      int64_t arg7, int64_t arg8, int64_t arg9, int64_t arg_8h, int64_t arg_10h)
-    return arg_10h + arg3 + arg2 + in_RAX + arg4 + arg5 + arg6 + arg7 + arg8 + arg9 + arg_8h;
+    return arg_10h + arg3 + arg2 + placeholder_0 + arg4 + arg5 + arg6 + arg7 + arg8 + arg9 + arg_8h;
 EOF
 RUN
 
