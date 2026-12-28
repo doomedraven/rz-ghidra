@@ -3177,7 +3177,7 @@ undefined8 main(int argc)
 {
     char *s;
     
-    // [00] -r-x section size 4096 named .text
+    // [00] -r-x section size 3372 named .text
     (*_sym.imp.api_ms_win_crt_utility_l1_1_0.dll_srand)();
     // switch table (99 cases) at 0x140001148
     switch(argc) {
