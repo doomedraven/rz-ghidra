@@ -19,6 +19,7 @@ option(GENERATE_PARSERS "Re-generate all parsers with Bison/Flex instead of usin
 
 option(USE_SYSTEM_PUGIXML "Use system pugixml library" OFF)
 option(USE_SYSTEM_ZLIB "Use system zlib library" ON)
+option(ENABLE_Z3 "Enable optional Z3 equivalence-verified MBA synthesis pass" OFF)
 
 if (BUILD_CUTTER_PLUGIN)
 	find_package(Cutter REQUIRED)
@@ -67,6 +68,8 @@ set(CORE_SOURCE
 		src/deobf/DeobfOpaqueAction.cpp
 		src/deobf/DeobfDeflatten.h
 		src/deobf/DeobfDeflatten.cpp
+		src/deobf/DeobfZ3Mba.h
+		src/deobf/DeobfZ3Mba.cpp
 		src/rz_ghidra.h
 		src/rz_ghidra_internal.h)
 
@@ -92,6 +95,17 @@ add_library(core_ghidra SHARED ${CORE_SOURCE})
 target_link_libraries(core_ghidra ghidra_libdecomp)
 target_link_libraries(core_ghidra pugixml)
 target_link_libraries(core_ghidra Rizin::Core)
+if(ENABLE_Z3)
+	find_package(Z3 QUIET)
+	if(TARGET z3::libz3)
+		target_link_libraries(core_ghidra z3::libz3)
+	else()
+		find_package(PkgConfig REQUIRED)
+		pkg_check_modules(Z3 REQUIRED IMPORTED_TARGET z3)
+		target_link_libraries(core_ghidra PkgConfig::Z3)
+	endif()
+	target_compile_definitions(core_ghidra PRIVATE RZ_GHIDRA_ENABLE_Z3=1)
+endif()
 set_target_properties(core_ghidra PROPERTIES
 		OUTPUT_NAME core_ghidra
 		PREFIX "")
