@@ -9,6 +9,7 @@
 #include "RizinUtils.h"
 #include "ArchMap.h"
 #include "deobf/DeobfOpaqueAction.h"
+#include "deobf/DeobfZ3Mba.h"
 
 #include <funcdata.hh>
 #include <coreaction.hh>
@@ -159,6 +160,14 @@ void RizinArchitecture::buildAction(DocumentStorage &store)
 			if(mainloop)
 			{
 				mainloop->addAction(new rz_ghidra_deobf::ActionDeobfOpaque("deobf_opaque"));
+			}
+		}
+		if(root && deobf_opts.z3)
+		{
+			auto *mainloop = dynamic_cast<ActionGroup *>(root->getSubAction("fullloop:mainloop"));
+			if(mainloop)
+			{
+				mainloop->addAction(new rz_ghidra_deobf::ActionDeobfZ3Mba("deobf_z3"));
 			}
 		}
 	}
