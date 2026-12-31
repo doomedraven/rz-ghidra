@@ -10,6 +10,7 @@
 #include "ArchMap.h"
 #include "deobf/DeobfIndirectBranch.h"
 #include "deobf/DeobfOpaqueAction.h"
+#include "deobf/DeobfZ3Mba.h"
 
 #include <funcdata.hh>
 #include <coreaction.hh>
@@ -141,17 +142,24 @@ void RizinArchitecture::buildAction(DocumentStorage &store)
 		rz_ghidra_deobf::appendMbaRules(extra_pool_rules);
 	}
 	allacts.universalAction(this);
-	if(deobf_opts.enabled && (deobf_opts.opaque || deobf_opts.deflatten))
+	if(deobf_opts.enabled && (deobf_opts.opaque || deobf_opts.deflatten || deobf_opts.z3))
 	{
 		Action *universal = allacts.setCurrent("universal");
 		if(universal)
 		{
-			if(deobf_opts.opaque)
+			if(deobf_opts.opaque || deobf_opts.z3)
 			{
 				auto *mainloop = dynamic_cast<ActionGroup *>(universal->getSubAction("fullloop:mainloop"));
 				if(mainloop)
 				{
-					mainloop->addAction(new rz_ghidra_deobf::ActionDeobfOpaque("analysis"));
+					if(deobf_opts.opaque)
+					{
+						mainloop->addAction(new rz_ghidra_deobf::ActionDeobfOpaque("analysis"));
+					}
+					if(deobf_opts.z3)
+					{
+						mainloop->addAction(new rz_ghidra_deobf::ActionDeobfZ3Mba("analysis"));
+					}
 				}
 			}
 			if(deobf_opts.deflatten)
