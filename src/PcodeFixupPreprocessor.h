@@ -12,6 +12,7 @@ class PcodeFixupPreprocessor
 {
 	public:
 		static void fixupSharedReturnJumpToRelocs(RzAnalysisFunction *function, ghidra::Funcdata *func, RzCore *core, RizinArchitecture &arch);
+		static void applyRizinCfgHints(RzAnalysisFunction *function, ghidra::Funcdata *func, RzCore *core, RizinArchitecture &arch);
 };
 
 #endif

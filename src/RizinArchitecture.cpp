@@ -8,6 +8,8 @@
 #include "RizinCommentDatabase.h"
 #include "RizinUtils.h"
 #include "ArchMap.h"
+#include "deobf/DeobfOpaqueAction.h"
+#include "deobf/DeobfZ3Mba.h"
 
 #include <funcdata.hh>
 #include <coreaction.hh>
@@ -153,6 +155,33 @@ void RizinArchitecture::buildAction(DocumentStorage &store)
 		allacts.cloneGroup("decompile", "decompile-deuglified");
 		allacts.removeFromGroup("decompile-deuglified", "fixateglobals"); // this action (ActionMapGlobals) will create these ugly uRam0x12345s
 		allacts.setCurrent("decompile-deuglified");
+	}
+	if(deobf_opts.enabled)
+	{
+		Action *root = allacts.getCurrent();
+		if(root && deobf_opts.mba)
+		{
+			auto *pool1 = dynamic_cast<ActionPool *>(root->getSubAction("fullloop:mainloop:stackstall:oppool1"));
+			rz_ghidra_deobf::registerMbaRules(pool1);
+			auto *pool2 = dynamic_cast<ActionPool *>(root->getSubAction("fullloop:mainloop:oppool2"));
+			rz_ghidra_deobf::registerMbaRules(pool2);
+		}
+		if(root && deobf_opts.opaque)
+		{
+			auto *mainloop = dynamic_cast<ActionGroup *>(root->getSubAction("fullloop:mainloop"));
+			if(mainloop)
+			{
+				mainloop->addAction(new rz_ghidra_deobf::ActionDeobfOpaque("deobf_opaque"));
+			}
+		}
+		if(root && deobf_opts.z3)
+		{
+			auto *mainloop = dynamic_cast<ActionGroup *>(root->getSubAction("fullloop:mainloop"));
+			if(mainloop)
+			{
+				mainloop->addAction(new rz_ghidra_deobf::ActionDeobfZ3Mba("deobf_z3"));
+			}
+		}
 	}
 }
 

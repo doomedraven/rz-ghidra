@@ -9,6 +9,7 @@
 #include "CodeXMLParse.h"
 #include "ArchMap.h"
 #include "PcodeFixupPreprocessor.h"
+#include "deobf/DeobfDeflatten.h"
 #include "rz_ghidra.h"
 #include "rz_ghidra_internal.h"
 
@@ -156,6 +157,11 @@ static ConfigBool cfg_var_ropropagate     ("ropropagate",  true,     "Propagate 
 static ConfigBool cfg_var_verbose         ("verbose",      true,     "Show verbose warning messages while decompiling");
 static ConfigInt  cfg_var_max_bbs         ("max_bbs",      0,        "Maximum number of basic blocks allowed for decompilation (0 = unlimited)");
 static ConfigInt  cfg_var_json_schema     ("json.schema",  0,        "JSON output schema version for pdgj (0 = legacy, 1 = versioned with function metadata and line offsets)");
+static ConfigBool cfg_var_deobf           ("deobf",        false,    "Enable experimental P-code deobfuscation passes (MBA, opaque, CFG hints)");
+static ConfigBool cfg_var_deobf_mba       ("deobf.mba",    true,     "Enable algebraic MBA simplification rules when ghidra.deobf=true");
+static ConfigBool cfg_var_deobf_opaque    ("deobf.opaque", true,     "Enable opaque predicate branch pruning when ghidra.deobf=true");
+static ConfigBool cfg_var_deobf_deflatten ("deobf.deflatten", true,  "Enable control-flow flattening (CFF) recovery when ghidra.deobf=true");
+static ConfigBool cfg_var_deobf_z3        ("deobf.z3",        false, "Enable optional Z3 equivalence-verified MBA synthesis when ghidra.deobf=true");
 
 class DecompilerLock
 {
@@ -238,6 +244,13 @@ static void Decompile(RzCore *core, ut64 addr, DecompileMode mode, std::stringst
 	arch.readonlypropagate = cfg_var_ropropagate.Get(core->config);
 	arch.setRawPtr(cfg_var_rawptr.Get(core->config));
 	arch.setTargetFunctionAddr(function->addr);
+	rz_ghidra_deobf::DeobfOptions deobf_opts;
+	deobf_opts.enabled = cfg_var_deobf.Get(core->config);
+	deobf_opts.mba = cfg_var_deobf_mba.Get(core->config);
+	deobf_opts.opaque = cfg_var_deobf_opaque.Get(core->config);
+	deobf_opts.deflatten = cfg_var_deobf_deflatten.Get(core->config);
+	deobf_opts.z3 = cfg_var_deobf_z3.Get(core->config);
+	arch.setDeobfOptions(deobf_opts);
 	arch.init(store);
 	Funcdata *func = arch.symboltab->getGlobalScope()->findFunction(Address(arch.getDefaultCodeSpace(), function->addr));
 	arch.print->setOutputStream(&out_stream);
@@ -251,6 +264,9 @@ static void Decompile(RzCore *core, ut64 addr, DecompileMode mode, std::stringst
 		// Must be called after arch.init(), but before decompiling the function
 		PcodeFixupPreprocessor::fixupSharedReturnJumpToRelocs(function, func, core, arch);
 
+	if (deobf_opts.enabled)
+		PcodeFixupPreprocessor::applyRizinCfgHints(function, func, core, arch);
+
 	arch.getCore()->sleepBegin();
 	auto action = arch.allacts.getCurrent();
 	int res;
@@ -260,6 +276,23 @@ static void Decompile(RzCore *core, ut64 addr, DecompileMode mode, std::stringst
 #endif
 		action->reset(*func);
 		res = action->perform(*func);
+		if (deobf_opts.enabled && deobf_opts.deflatten && res >= 0) {
+			rz_ghidra_deobf::DeflattenPlan plan = rz_ghidra_deobf::analyzeDeflattenPlan(*func);
+			if (!plan.empty()) {
+				arch.clearAnalysis(func);
+				action->reset(*func);
+				action->setBreakPoint(Action::break_start, "fullloop");
+				for (int attempt = 0; attempt < 4; ++attempt) {
+					res = action->perform(*func);
+					if (res >= 0)
+						break;
+					rz_ghidra_deobf::applyDeflattenPlan(*func, plan);
+				}
+				action->clearBreakPoints();
+				if (res < 0)
+					res = action->perform(*func);
+			}
+		}
 #ifndef DEBUG_EXCEPTIONS
 	}
 	catch(...)

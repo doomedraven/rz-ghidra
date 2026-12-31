@@ -8,6 +8,7 @@
 #include "sleigh_arch.hh"
 
 #include "RzCoreMutex.h"
+#include "deobf/DeobfMbaRules.h"
 
 class RizinTypeFactory;
 typedef struct rz_core_t RzCore;
@@ -24,6 +25,7 @@ class RizinArchitecture : public ghidra::SleighArchitecture
 		bool rawptr = false;
 		bool has_target_fcn = false;
 		ghidra::uintb target_fcn_addr = 0;
+		rz_ghidra_deobf::DeobfOptions deobf_opts;
 
 		void loadRegisters(const ghidra::Translate *translate);
 
@@ -47,6 +49,7 @@ class RizinArchitecture : public ghidra::SleighArchitecture
 		void setTargetFunctionAddr(ghidra::uintb addr) { this->has_target_fcn = true; this->target_fcn_addr = addr; }
 		bool isTargetFunction(ghidra::uintb addr) const { return !has_target_fcn || addr == target_fcn_addr; }
 		bool checkInterrupt(void) const override;
+		void setDeobfOptions(const rz_ghidra_deobf::DeobfOptions &opts) { this->deobf_opts = opts; }
 
 	protected:
 		ghidra::Translate *buildTranslator(ghidra::DocumentStorage &store) override;

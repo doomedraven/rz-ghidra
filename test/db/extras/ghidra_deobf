@@ -1,0 +1,134 @@
+NAME=deobf mba add (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 89f831f089fa21f28d0450c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return (in_EDI ^ in_ESI) + (in_EDI & in_ESI) * 2;
+}
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    int32_t in_ESI;
+    int32_t in_EDI;
+    
+    return in_EDI + in_ESI;
+}
+EOF
+RUN
+
+NAME=deobf opaque predicate consecutive parity (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 8d47ff0fafc7a80175048d472ac3b8efdeadbec3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1)
+{
+    int32_t in_EDI;
+    
+    if (((in_EDI + -1) * in_EDI & 1U) == 0) {
+        return in_EDI + 0x2a;
+    }
+    return -0x41522111;
+}
+
+// WARNING: Removing unreachable block (ram,0x0000000e)
+
+int32_t fcn.00000000(int64_t arg1)
+{
+    int32_t in_EDI;
+    
+    return in_EDI + 0x2a;
+}
+EOF
+RUN
+
+NAME=deobf control-flow unflattening (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx b801010000ba00000000b90404000041b90202000041b803030000eb19669066662e0f1f8400000000008d570785f64489c0410f4fc13d0101000074ed3d02020000740d3d03030000750d29f289c8ebe50fafd689c8ebde89d0c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    int32_t iVar1;
+    int32_t iVar2;
+    int32_t in_ESI;
+    int32_t in_EDI;
+    
+    iVar2 = 0;
+    iVar1 = 0x101;
+    while( true ) {
+        while( true ) {
+            while (iVar1 == 0x101) {
+                iVar2 = in_EDI + 7;
+                iVar1 = 0x303;
+                if (0 < in_ESI) {
+                    iVar1 = 0x202;
+                }
+            }
+            if (iVar1 != 0x202) break;
+            iVar2 = iVar2 * in_ESI;
+            iVar1 = 0x404;
+        }
+        if (iVar1 != 0x303) break;
+        iVar2 = iVar2 - in_ESI;
+        iVar1 = 0x404;
+    }
+    return iVar2;
+}
+
+// WARNING: Removing unreachable block (ram,0x00000036)
+// WARNING: Removing unreachable block (ram,0x0000003d)
+// WARNING: Removing unreachable block (ram,0x00000044)
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    int32_t in_ESI;
+    int32_t in_EDI;
+    
+    if (in_ESI < 1) {
+        in_ESI = (in_EDI + 7) - in_ESI;
+    } else {
+        in_ESI = (in_EDI + 7) * in_ESI;
+    }
+    return in_ESI;
+}
+EOF
+RUN
