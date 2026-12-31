@@ -8,6 +8,7 @@
 #include "RizinCommentDatabase.h"
 #include "RizinUtils.h"
 #include "ArchMap.h"
+#include "deobf/DeobfOpaqueAction.h"
 
 #include <funcdata.hh>
 #include <coreaction.hh>
@@ -145,6 +146,18 @@ void RizinArchitecture::buildAction(DocumentStorage &store)
 		allacts.cloneGroup("decompile", "decompile-deuglified");
 		allacts.removeFromGroup("decompile-deuglified", "fixateglobals"); // this action (ActionMapGlobals) will create these ugly uRam0x12345s
 		allacts.setCurrent("decompile-deuglified");
+	}
+	if(deobf_opts.enabled && deobf_opts.opaque)
+	{
+		Action *root = allacts.getCurrent();
+		if(root)
+		{
+			auto *mainloop = dynamic_cast<ActionGroup *>(root->getSubAction("fullloop:mainloop"));
+			if(mainloop)
+			{
+				mainloop->addAction(new rz_ghidra_deobf::ActionDeobfOpaque("deobf_opaque"));
+			}
+		}
 	}
 }
 
