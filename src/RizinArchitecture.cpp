@@ -10,6 +10,7 @@
 #include "ArchMap.h"
 #include "deobf/DeobfDeflatten.h"
 #include "deobf/DeobfOpaqueAction.h"
+#include "deobf/DeobfZ3Mba.h"
 
 #include <funcdata.hh>
 #include <coreaction.hh>
@@ -168,6 +169,14 @@ void RizinArchitecture::buildAction(DocumentStorage &store)
 			if(fullloop)
 			{
 				fullloop->addAction(new rz_ghidra_deobf::ActionDeobfIndirectBranch("deobf_indbranch"));
+			}
+		}
+		if(root && deobf_opts.z3)
+		{
+			auto *mainloop = dynamic_cast<ActionGroup *>(root->getSubAction("fullloop:mainloop"));
+			if(mainloop)
+			{
+				mainloop->addAction(new rz_ghidra_deobf::ActionDeobfZ3Mba("deobf_z3"));
 			}
 		}
 	}
