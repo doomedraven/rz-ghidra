@@ -147,4 +147,4 @@ jobs:
           export PATH="${{ github.workspace }}/_rizin_pfx/bin:${PATH}"
           export LD_LIBRARY_PATH="${{ github.workspace }}/_rizin_pfx/lib/x86_64-linux-gnu:${{ github.workspace }}/_rizin_pfx/lib"
           export SLEIGHHOME="${{ github.workspace }}/_sleigh_cache"
-          rz-test -L db/extras/ghidra db/extras/asm_ghidra db/extras/analysis_ghidra
+          rz-test -L db/extras/ghidra db/extras/ghidra_deobf db/extras/asm_ghidra db/extras/analysis_ghidra

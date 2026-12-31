@@ -3256,15 +3256,15 @@ EXPECT=<<EOF
 
 // WARNING: Variable defined which should be unmapped: var_10h
 
-void method.Test.methodWithTwoArgs:secondArg:(int64_t arg1, int64_t arg2, int64_t arg3, int64_t arg4)
+void method.Test.methodWithTwoArgs:secondArg:(int64_t arg1, int64_t arg2, int64_t arg3, int32_t arg4)
 {
     int32_t var_2ch;
     int32_t var_28h;
     int64_t var_10h;
     
-    var_2ch = (int32_t)arg4;
-    if (var_2ch < (int32_t)arg3) {
-        var_2ch = (int32_t)arg3;
+    var_2ch = (int32_t)arg3;
+    if (var_2ch <= arg4) {
+        var_2ch = arg4;
     }
     *(int32_t *)(arg1 + 8) = var_2ch;
     NSLog(__CFConstantStringClassReference);
