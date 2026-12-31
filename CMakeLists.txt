@@ -63,6 +63,8 @@ set(CORE_SOURCE
 		src/PcodeFixupPreprocessor.cpp
 		src/deobf/DeobfMbaRules.h
 		src/deobf/DeobfMbaRules.cpp
+		src/deobf/DeobfOpaqueAction.h
+		src/deobf/DeobfOpaqueAction.cpp
 		src/rz_ghidra.h
 		src/rz_ghidra_internal.h)
 
