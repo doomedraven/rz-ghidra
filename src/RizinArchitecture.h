@@ -8,6 +8,7 @@
 #include "sleigh_arch.hh"
 
 #include "RzCoreMutex.h"
+#include "deobf/DeobfMbaRules.h"
 
 class RizinTypeFactory;
 typedef struct rz_core_t RzCore;
@@ -22,6 +23,7 @@ class RizinArchitecture : public ghidra::SleighArchitecture
 		std::vector<std::string> warnings;
 
 		bool rawptr = false;
+		rz_ghidra_deobf::DeobfOptions deobf_opts;
 
 		void loadRegisters(const ghidra::Translate *translate);
 
@@ -40,6 +42,7 @@ class RizinArchitecture : public ghidra::SleighArchitecture
 		ghidra::ContextDatabase *getContextDatabase();
 
 		void setRawPtr(bool rawptr) { this->rawptr = rawptr; }
+		void setDeobfOptions(const rz_ghidra_deobf::DeobfOptions &opts) { this->deobf_opts = opts; }
 
 	protected:
 		ghidra::Translate *buildTranslator(ghidra::DocumentStorage &store) override;

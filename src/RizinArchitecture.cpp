@@ -142,6 +142,17 @@ void RizinArchitecture::buildAction(DocumentStorage &store)
 		allacts.removeFromGroup("decompile-deuglified", "fixateglobals"); // this action (ActionMapGlobals) will create these ugly uRam0x12345s
 		allacts.setCurrent("decompile-deuglified");
 	}
+	if(deobf_opts.enabled)
+	{
+		Action *root = allacts.getCurrent();
+		if(root && deobf_opts.mba)
+		{
+			auto *pool1 = dynamic_cast<ActionPool *>(root->getSubAction("fullloop:mainloop:stackstall:oppool1"));
+			rz_ghidra_deobf::registerMbaRules(pool1);
+			auto *pool2 = dynamic_cast<ActionPool *>(root->getSubAction("fullloop:mainloop:oppool2"));
+			rz_ghidra_deobf::registerMbaRules(pool2);
+		}
+	}
 }
 
 void RizinArchitecture::buildLoader(DocumentStorage &store)

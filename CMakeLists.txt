@@ -61,6 +61,8 @@ set(CORE_SOURCE
 		src/RzCoreMutex.cpp
 		src/PcodeFixupPreprocessor.h
 		src/PcodeFixupPreprocessor.cpp
+		src/deobf/DeobfMbaRules.h
+		src/deobf/DeobfMbaRules.cpp
 		src/rz_ghidra.h
 		src/rz_ghidra_internal.h)
 

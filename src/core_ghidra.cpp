@@ -152,6 +152,8 @@ static ConfigInt  cfg_var_maximplref      ("maximplref",   2,        "Maximum nu
 static ConfigBool cfg_var_rawptr          ("rawptr",       true,     "Show unknown globals as raw addresses instead of variables");
 static ConfigBool cfg_var_ropropagate     ("ropropagate",  true,     "Propagate read-only memory locations as constants");
 static ConfigBool cfg_var_verbose         ("verbose",      true,     "Show verbose warning messages while decompiling");
+static ConfigBool cfg_var_deobf           ("deobf",        false,    "Enable experimental P-code deobfuscation passes (MBA, CFG hints)");
+static ConfigBool cfg_var_deobf_mba       ("deobf.mba",    true,     "Enable algebraic MBA simplification rules when ghidra.deobf=true");
 
 class DecompilerLock
 {
@@ -208,6 +210,10 @@ static void Decompile(RzCore *core, ut64 addr, DecompileMode mode, std::stringst
 	arch.max_implied_ref = cfg_var_maximplref.Get(core->config);
 	arch.readonlypropagate = cfg_var_ropropagate.Get(core->config);
 	arch.setRawPtr(cfg_var_rawptr.Get(core->config));
+	rz_ghidra_deobf::DeobfOptions deobf_opts;
+	deobf_opts.enabled = cfg_var_deobf.Get(core->config);
+	deobf_opts.mba = cfg_var_deobf_mba.Get(core->config);
+	arch.setDeobfOptions(deobf_opts);
 	arch.init(store);
 	Funcdata *func = arch.symboltab->getGlobalScope()->findFunction(Address(arch.getDefaultCodeSpace(), function->addr));
 	arch.print->setOutputStream(&out_stream);
@@ -220,6 +226,9 @@ static void Decompile(RzCore *core, ut64 addr, DecompileMode mode, std::stringst
 	if (strcmp(rz_analysis_get_arch_target(core->analysis)->arch, "x86") == 0)
 		// Must be called after arch.init(), but before decompiling the function
 		PcodeFixupPreprocessor::fixupSharedReturnJumpToRelocs(function, func, core, arch);
+
+	if (deobf_opts.enabled)
+		PcodeFixupPreprocessor::applyRizinCfgHints(function, func, core, arch);
 
 	arch.getCore()->sleepBegin();
 	auto action = arch.allacts.getCurrent();
