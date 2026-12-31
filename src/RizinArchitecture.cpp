@@ -8,6 +8,7 @@
 #include "RizinCommentDatabase.h"
 #include "RizinUtils.h"
 #include "ArchMap.h"
+#include "deobf/DeobfOpaqueAction.h"
 
 #include <funcdata.hh>
 #include <coreaction.hh>
@@ -151,6 +152,14 @@ void RizinArchitecture::buildAction(DocumentStorage &store)
 			rz_ghidra_deobf::registerMbaRules(pool1);
 			auto *pool2 = dynamic_cast<ActionPool *>(root->getSubAction("fullloop:mainloop:oppool2"));
 			rz_ghidra_deobf::registerMbaRules(pool2);
+		}
+		if(root && deobf_opts.opaque)
+		{
+			auto *mainloop = dynamic_cast<ActionGroup *>(root->getSubAction("fullloop:mainloop"));
+			if(mainloop)
+			{
+				mainloop->addAction(new rz_ghidra_deobf::ActionDeobfOpaque("deobf_opaque"));
+			}
 		}
 	}
 }

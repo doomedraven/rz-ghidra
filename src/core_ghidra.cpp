@@ -152,8 +152,9 @@ static ConfigInt  cfg_var_maximplref      ("maximplref",   2,        "Maximum nu
 static ConfigBool cfg_var_rawptr          ("rawptr",       true,     "Show unknown globals as raw addresses instead of variables");
 static ConfigBool cfg_var_ropropagate     ("ropropagate",  true,     "Propagate read-only memory locations as constants");
 static ConfigBool cfg_var_verbose         ("verbose",      true,     "Show verbose warning messages while decompiling");
-static ConfigBool cfg_var_deobf           ("deobf",        false,    "Enable experimental P-code deobfuscation passes (MBA, CFG hints)");
+static ConfigBool cfg_var_deobf           ("deobf",        false,    "Enable experimental P-code deobfuscation passes (MBA, opaque, CFG hints)");
 static ConfigBool cfg_var_deobf_mba       ("deobf.mba",    true,     "Enable algebraic MBA simplification rules when ghidra.deobf=true");
+static ConfigBool cfg_var_deobf_opaque    ("deobf.opaque", true,     "Enable opaque predicate branch pruning when ghidra.deobf=true");
 
 class DecompilerLock
 {
@@ -213,6 +214,7 @@ static void Decompile(RzCore *core, ut64 addr, DecompileMode mode, std::stringst
 	rz_ghidra_deobf::DeobfOptions deobf_opts;
 	deobf_opts.enabled = cfg_var_deobf.Get(core->config);
 	deobf_opts.mba = cfg_var_deobf_mba.Get(core->config);
+	deobf_opts.opaque = cfg_var_deobf_opaque.Get(core->config);
 	arch.setDeobfOptions(deobf_opts);
 	arch.init(store);
 	Funcdata *func = arch.symboltab->getGlobalScope()->findFunction(Address(arch.getDefaultCodeSpace(), function->addr));
