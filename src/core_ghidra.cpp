@@ -157,6 +157,7 @@ static ConfigBool cfg_var_deobf           ("deobf",        false,    "Enable exp
 static ConfigBool cfg_var_deobf_mba       ("deobf.mba",    true,     "Enable algebraic MBA simplification rules when ghidra.deobf=true");
 static ConfigBool cfg_var_deobf_opaque    ("deobf.opaque", true,     "Enable opaque predicate branch pruning when ghidra.deobf=true");
 static ConfigBool cfg_var_deobf_deflatten ("deobf.deflatten", true,  "Enable control-flow flattening (CFF) recovery when ghidra.deobf=true");
+static ConfigBool cfg_var_deobf_z3        ("deobf.z3",        false, "Enable optional Z3 equivalence-verified MBA synthesis when ghidra.deobf=true");
 
 class DecompilerLock
 {
@@ -218,6 +219,7 @@ static void Decompile(RzCore *core, ut64 addr, DecompileMode mode, std::stringst
 	deobf_opts.mba = cfg_var_deobf_mba.Get(core->config);
 	deobf_opts.opaque = cfg_var_deobf_opaque.Get(core->config);
 	deobf_opts.deflatten = cfg_var_deobf_deflatten.Get(core->config);
+	deobf_opts.z3 = cfg_var_deobf_z3.Get(core->config);
 	arch.setDeobfOptions(deobf_opts);
 	arch.init(store);
 	Funcdata *func = arch.symboltab->getGlobalScope()->findFunction(Address(arch.getDefaultCodeSpace(), function->addr));
