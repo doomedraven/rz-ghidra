@@ -59,7 +59,7 @@ void PcodeFixupPreprocessor::applyRizinCfgHints(RzAnalysisFunction *function, Fu
 				Address to_addr(code_spc, hint->jump);
 				if (op_type == RZ_ANALYSIS_OP_TYPE_RET)
 				{
-					func->getOverride().insertFlowOverride(from_addr, Override::BRANCH);
+					func->getOverride().insertFlowOverride(from_addr, "branch");
 					func->getOverride().insertForceGoto(from_addr, to_addr);
 				}
 				else if (op_type == RZ_ANALYSIS_OP_TYPE_CJMP ||
