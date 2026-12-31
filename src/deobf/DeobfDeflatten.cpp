@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 RizinOrg <info@rizin.re>
-// SPDX-License-Identifier: LGPL-3.0-only
+// SPDX-License-Identifier: LGPL-3.0-or-later
 
 #include "DeobfDeflatten.h"
 
