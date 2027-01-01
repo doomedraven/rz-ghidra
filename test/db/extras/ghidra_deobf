@@ -271,6 +271,7 @@ undefined8 fcn.00000000(int64_t arg1)
 {
     int32_t in_EDI;
     
+    // WARNING: Switch is manually overridden
     // switch table (2 cases) at 0x80
     if (in_EDI == 0) {
         return 10;
