@@ -221,7 +221,8 @@ void RizinArchitecture::buildCoreTypes(DocumentStorage &store)
 	types->setCoreType("int64_t", 8, TYPE_INT, false);
 	types->setCoreType("float", 4, TYPE_FLOAT, false);
 	types->setCoreType("double", 8, TYPE_FLOAT, false);
-	types->setCoreType("float16", 16 ,TYPE_FLOAT, false);
+	types->setCoreType("float10", 10, TYPE_FLOAT, false);
+	types->setCoreType("float16", 16, TYPE_FLOAT, false);
 	types->setCoreType("undefined", 1, TYPE_UNKNOWN, false);
 	types->setCoreType("undefined2", 2, TYPE_UNKNOWN, false);
 	types->setCoreType("undefined4", 4, TYPE_UNKNOWN, false);
