@@ -136,3 +136,37 @@ int32_t fcn.00000000(int64_t arg1)
 }
 EOF
 RUN
+
+NAME=deobf opaque predicate known-bits disjoint (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 83cf0485ff7406b801000000c3b802000000c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    arg1._0_4_ = (uint32_t)arg1 | 4;
+    if ((uint32_t)arg1 == 0) {
+        return 2;
+    }
+    return 1;
+}
+
+// WARNING: Removing unreachable block (ram,0x0000000d)
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    return 1;
+}
+EOF
+RUN
