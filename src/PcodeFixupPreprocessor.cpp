@@ -17,8 +17,6 @@ using namespace ghidra;
 void PcodeFixupPreprocessor::fixupSharedReturnJumpToRelocs(RzAnalysisFunction *function, Funcdata *func, RzCore *core, RizinArchitecture &arch)
 {
 	RzList *xrefs = rz_analysis_function_get_xrefs_from(function);
-	if (!xrefs)
-		return;
 	rz_list_foreach_cpp<RzAnalysisXRef>(xrefs, [&](RzAnalysisXRef *xref){
 		// To ensure the instruction is a `jmp` instruction
 		if (xref->type == RZ_ANALYSIS_XREF_TYPE_CODE)
@@ -29,7 +27,6 @@ void PcodeFixupPreprocessor::fixupSharedReturnJumpToRelocs(RzAnalysisFunction *f
 				func->getOverride().insertFlowOverride(Address(arch.getDefaultCodeSpace(), xref->from), "callreturn");
 		}
 	});
-	rz_list_free(xrefs);
 }
 
 void PcodeFixupPreprocessor::applyRizinCfgHints(RzAnalysisFunction *function, Funcdata *func, RzCore *core, RizinArchitecture &arch)
@@ -48,11 +45,17 @@ void PcodeFixupPreprocessor::applyRizinCfgHints(RzAnalysisFunction *function, Fu
 		if (bb->switch_op && bb->switch_op->cases) {
 			std::vector<Address> addrtable;
 			std::unordered_set<ut64> seen_targets;
+			RzBinObject *bobj = core->bin ? rz_bin_cur_object(core->bin) : nullptr;
 			void **cit;
 			rz_pvector_foreach(bb->switch_op->cases, cit) {
 				RzAnalysisCaseOp *cop = static_cast<RzAnalysisCaseOp *>(*cit);
 				if (!cop || cop->jump == UT64_MAX)
 					continue;
+				if (bobj) {
+					RzBinSection *sec = rz_bin_get_section_at(bobj, cop->jump, true);
+					if (!sec || !(sec->perm & RZ_PERM_X))
+						continue;
+				}
 				if (seen_targets.insert(cop->jump).second)
 					addrtable.emplace_back(code_spc, cop->jump);
 			}
