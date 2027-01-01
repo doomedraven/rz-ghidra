@@ -7,7 +7,10 @@
 
 #include <funcdata.hh>
 #include <flow.hh>
+#include <jumptable.hh>
 #include <override.hh>
+#include <unordered_set>
+#include <vector>
 
 using namespace ghidra;
 
@@ -39,6 +42,25 @@ void PcodeFixupPreprocessor::applyRizinCfgHints(RzAnalysisFunction *function, Fu
 		ut64 term_addr = rz_analysis_block_get_op_addr(bb, bb->ninstr - 1);
 		if (term_addr == UT64_MAX)
 			continue;
+		if (bb->switch_op && bb->switch_op->cases) {
+			std::vector<Address> addrtable;
+			std::unordered_set<ut64> seen_targets;
+			void **cit;
+			rz_pvector_foreach(bb->switch_op->cases, cit) {
+				RzAnalysisCaseOp *cop = static_cast<RzAnalysisCaseOp *>(*cit);
+				if (!cop || cop->jump == UT64_MAX)
+					continue;
+				if (seen_targets.insert(cop->jump).second)
+					addrtable.emplace_back(code_spc, cop->jump);
+			}
+			if (addrtable.size() >= 2 && addrtable.size() <= 512) {
+				ut64 sw_va = bb->switch_op->addr != UT64_MAX ? bb->switch_op->addr : term_addr;
+				Address sw_addr(code_spc, sw_va);
+				JumpTable *jt = func->installJumpTable(sw_addr);
+				if (jt)
+					jt->setOverride(addrtable, Address(), 0, 0);
+			}
+		}
 		RzAnalysisHint *hint = rz_analysis_hint_get(core->analysis, term_addr);
 		if (!hint)
 			continue;
