@@ -106,19 +106,26 @@ void PcodeFixupPreprocessor::findReachedRizinJumpTables(Funcdata *func, const Ri
 	if (!func || hints.empty())
 		return;
 	std::unordered_set<ut64> queued;
-	for (auto iter = func->beginOp(CPUI_BRANCHIND); iter != func->endOp(CPUI_BRANCHIND); ++iter) {
-		PcodeOp *op = *iter;
-		if (!op || op->isDead())
-			continue;
-		ut64 va = op->getAddr().getOffset();
-		if (installed.count(va) || poisoned.count(va) || !queued.insert(va).second)
-			continue;
-		if (hints.find(va) == hints.end())
-			continue;
-		JumpTable *existing = func->findJumpTable(op);
-		if (existing && !existing->isPartial() && existing->numEntries() >= 2)
-			continue;
-		pending.push_back(va);
+	// FlowInfo::truncateIndirectJump() rewrites unrecovered CPUI_BRANCHIND ops into
+	// CPUI_CALLIND, CPUI_CALL, or CPUI_RETURN before fullloop begins; scan all four.
+	static const OpCode kOps[] = { CPUI_BRANCHIND, CPUI_CALLIND, CPUI_CALL, CPUI_RETURN };
+	for (OpCode opc : kOps) {
+		for (auto iter = func->beginOp(opc); iter != func->endOp(opc); ++iter) {
+			PcodeOp *op = *iter;
+			if (!op || op->isDead())
+				continue;
+			ut64 va = op->getAddr().getOffset();
+			if (installed.count(va) || poisoned.count(va) || !queued.insert(va).second)
+				continue;
+			if (hints.find(va) == hints.end())
+				continue;
+			if (opc == CPUI_BRANCHIND) {
+				JumpTable *existing = func->findJumpTable(op);
+				if (existing && !existing->isPartial() && existing->numEntries() >= 2)
+					continue;
+			}
+			pending.push_back(va);
+		}
 	}
 }
 
