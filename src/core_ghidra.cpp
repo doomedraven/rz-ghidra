@@ -234,8 +234,11 @@ static void Decompile(RzCore *core, ut64 addr, DecompileMode mode, std::stringst
 		// Must be called after arch.init(), but before decompiling the function
 		PcodeFixupPreprocessor::fixupSharedReturnJumpToRelocs(function, func, core, arch);
 
-	if (deobf_opts.enabled)
+	RizinJumpTableHints rz_jts;
+	if (deobf_opts.enabled) {
 		PcodeFixupPreprocessor::applyRizinCfgHints(function, func, core, arch);
+		PcodeFixupPreprocessor::collectRizinJumpTableHints(function, core, arch, rz_jts);
+	}
 
 	arch.getCore()->sleepBegin();
 	auto action = arch.allacts.getCurrent();
@@ -244,8 +247,71 @@ static void Decompile(RzCore *core, ut64 addr, DecompileMode mode, std::stringst
 	try
 	{
 #endif
-		action->reset(*func);
-		res = action->perform(*func);
+		if (deobf_opts.enabled && !rz_jts.empty()) {
+			std::unordered_set<ut64> installed_jts;
+			std::unordered_set<ut64> poisoned_jts;
+			action->setBreakPoint(Action::break_start, "fullloop");
+			action->reset(*func);
+			res = action->perform(*func);
+			for (int wave = 0; wave < 12 && res < 0; ++wave) {
+				std::vector<ut64> pending;
+				PcodeFixupPreprocessor::findReachedRizinJumpTables(
+					func, rz_jts, installed_jts, poisoned_jts, pending);
+				if (pending.empty())
+					break;
+				arch.clearAnalysis(func);
+				arch.commentdb->clearType(func->getAddress(), Comment::warning | Comment::warningheader);
+				for (ut64 va : pending) {
+					PcodeFixupPreprocessor::installRizinJumpTableOverride(func, arch, va, rz_jts[va]);
+					installed_jts.insert(va);
+				}
+				bool wave_ok = true;
+				try {
+					action->reset(*func);
+					res = action->perform(*func);
+				} catch (const LowlevelError &) {
+					wave_ok = false;
+				}
+				if (!wave_ok) {
+					arch.clearAnalysis(func);
+					arch.commentdb->clearType(func->getAddress(), Comment::warning | Comment::warningheader);
+					for (ut64 va : pending) {
+						PcodeFixupPreprocessor::removeRizinJumpTableOverride(func, arch, va);
+						installed_jts.erase(va);
+					}
+					if (pending.size() == 1) {
+						poisoned_jts.insert(pending[0]);
+					} else {
+						for (ut64 va : pending) {
+							PcodeFixupPreprocessor::installRizinJumpTableOverride(func, arch, va, rz_jts[va]);
+							bool ok_one = true;
+							try {
+								action->reset(*func);
+								res = action->perform(*func);
+							} catch (const LowlevelError &) {
+								ok_one = false;
+							}
+							arch.clearAnalysis(func);
+							arch.commentdb->clearType(func->getAddress(), Comment::warning | Comment::warningheader);
+							if (ok_one) {
+								installed_jts.insert(va);
+							} else {
+								PcodeFixupPreprocessor::removeRizinJumpTableOverride(func, arch, va);
+								poisoned_jts.insert(va);
+							}
+						}
+					}
+					action->reset(*func);
+					res = action->perform(*func);
+				}
+			}
+			action->clearBreakPoints();
+			if (res < 0)
+				res = action->perform(*func);
+		} else {
+			action->reset(*func);
+			res = action->perform(*func);
+		}
 		if (deobf_opts.enabled && deobf_opts.deflatten && res >= 0) {
 			rz_ghidra_deobf::DeflattenPlan plan = rz_ghidra_deobf::analyzeDeflattenPlan(*func);
 			if (!plan.empty()) {
@@ -267,6 +333,7 @@ static void Decompile(RzCore *core, ut64 addr, DecompileMode mode, std::stringst
 	}
 	catch(const LowlevelError &error)
 	{
+		action->clearBreakPoints();
 		arch.getCore()->sleepEndForce();
 		throw error;
 	}
