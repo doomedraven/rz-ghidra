@@ -118,7 +118,70 @@ static bool hasRizinJumpHint(RzCore *core, ut64 addr)
 	return has;
 }
 
-static bool blockHasCallOrTrap(RzCore *core, RzAnalysisBlock *bb)
+static bool isLikelyNoReturnName(const char *name)
+{
+	if (!name || !*name)
+		return false;
+	if (!strncmp(name, "sym.imp.", 8))
+		name += 8;
+	else if (!strncmp(name, "sym.go.", 7))
+		name += 7;
+	else if (!strncmp(name, "sym.", 4))
+		name += 4;
+	else if (!strncmp(name, "reloc.", 6))
+		name += 6;
+	if (*name == '_')
+		name++;
+	if (!strncmp(name, "runtime.goPanic", 15) ||
+		!strncmp(name, "runtime.panic", 13) ||
+		!strncmp(name, "runtime.throw", 13) ||
+		!strncmp(name, "runtime.fatal", 13) ||
+		!strncmp(name, "runtime.exit", 12) ||
+		!strncmp(name, "os.Exit", 7) ||
+		!strncmp(name, "syscall.Exit", 12)) {
+		return true;
+	}
+	static const char *const kNoRet[] = {
+		"exit", "_exit", "Exit", "abort", "ExitProcess", "TerminateProcess",
+		"FatalExit", "FatalAppExitA", "FatalAppExitW", "__fastfail",
+		"_CxxThrowException", "CxxThrowException", "__stack_chk_fail",
+		"__assert_fail", "RaiseException", "RtlRaiseException", "longjmp",
+	};
+	for (const char *s : kNoRet) {
+		if (!strcmp(name, s))
+			return true;
+	}
+	return false;
+}
+
+static bool isNoReturnCallTarget(RzCore *core, ut64 addr)
+{
+	if (!core || !core->analysis || addr == UT64_MAX || addr == 0)
+		return true;
+	if (rz_analysis_noreturn_at(core->analysis, addr))
+		return true;
+	RzAnalysisFunction *callee = rz_analysis_get_function_at(core->analysis, addr);
+	if (callee && (callee->is_noreturn || isLikelyNoReturnName(callee->name)))
+		return true;
+	RzBinReloc *rel = rz_core_get_reloc_to(core, addr);
+	if (rel && rel->import && isLikelyNoReturnName(rel->import->name))
+		return true;
+	if (core->flags) {
+		const RzList *flags = rz_flag_get_list(core->flags, addr);
+		if (flags) {
+			RzListIter *iter;
+			void *pos;
+			rz_list_foreach(flags, iter, pos) {
+				auto *fi = static_cast<RzFlagItem *>(pos);
+				if (isLikelyNoReturnName(fi->name) || isLikelyNoReturnName(fi->realname))
+					return true;
+			}
+		}
+	}
+	return false;
+}
+
+static bool blockStopsLinearFlow(RzCore *core, RzAnalysisBlock *bb)
 {
 	if (!core || !core->analysis || !bb || !bb->ninstr)
 		return true;
@@ -135,10 +198,7 @@ static bool blockHasCallOrTrap(RzCore *core, RzAnalysisBlock *bb)
 		int sz = rz_analysis_op(core->analysis, &op, ia, buf, nread, RZ_ANALYSIS_OP_MASK_BASIC);
 		ut32 op_type = op.type & RZ_ANALYSIS_OP_TYPE_MASK;
 		bool stops = sz <= 0 ||
-			op_type == RZ_ANALYSIS_OP_TYPE_CALL ||
-			op_type == RZ_ANALYSIS_OP_TYPE_UCALL ||
 			op_type == RZ_ANALYSIS_OP_TYPE_RCALL ||
-			op_type == RZ_ANALYSIS_OP_TYPE_ICALL ||
 			op_type == RZ_ANALYSIS_OP_TYPE_IRCALL ||
 			op_type == RZ_ANALYSIS_OP_TYPE_CCALL ||
 			op_type == RZ_ANALYSIS_OP_TYPE_UCCALL ||
@@ -147,6 +207,14 @@ static bool blockHasCallOrTrap(RzCore *core, RzAnalysisBlock *bb)
 			op_type == RZ_ANALYSIS_OP_TYPE_ILL ||
 			op_type == RZ_ANALYSIS_OP_TYPE_UNK ||
 			op_type == RZ_ANALYSIS_OP_TYPE_RET;
+		if (!stops && op_type == RZ_ANALYSIS_OP_TYPE_CALL) {
+			if (op.jump == UT64_MAX || isNoReturnCallTarget(core, op.jump))
+				stops = true;
+		} else if (!stops && (op_type == RZ_ANALYSIS_OP_TYPE_UCALL || op_type == RZ_ANALYSIS_OP_TYPE_ICALL)) {
+			// Allow RIP-relative / static IAT slot calls when the target is not noreturn.
+			if (op.ptr == UT64_MAX || op.ptr == 0 || isNoReturnCallTarget(core, op.ptr))
+				stops = true;
+		}
 		if (!stops && i + 1 == bb->ninstr && op_type == RZ_ANALYSIS_OP_TYPE_JMP &&
 			op.jump != UT64_MAX && rz_core_get_reloc_to(core, op.jump) != nullptr) {
 			stops = true;
@@ -187,12 +255,12 @@ void PcodeFixupPreprocessor::collectEntryLinearJumpTables(RzAnalysisFunction *fu
 				bb_by_addr.emplace(bb->addr, bb);
 		}
 	}
-	// Follow ONLY strictly linear, unconditional, call-free, override-free hops from function->addr
-	// (max 4 hops) so the single seeded entry switch is mathematically guaranteed to be reached by
-	// FlowInfo::fallthru() and cannot leave JumpTable::indirect == NULL.
+	// Follow strictly linear, unconditional, non-noreturn hops from function->addr
+	// (max 8 hops) so entry switches after prologue calls are seeded at Wave 0 before
+	// Ghidra's native JumpBasic runs.
 	std::unordered_set<ut64> visited;
 	ut64 cur = function->addr;
-	for (int hop = 0; hop < 4 && cur != UT64_MAX; ++hop) {
+	for (int hop = 0; hop < 8 && cur != UT64_MAX; ++hop) {
 		if (!visited.insert(cur).second)
 			break;
 		RzAnalysisBlock *bb = nullptr;
@@ -202,7 +270,7 @@ void PcodeFixupPreprocessor::collectEntryLinearJumpTables(RzAnalysisFunction *fu
 		} else if (!rz_analysis_noreturn_at(core->analysis, cur) && !rz_core_get_reloc_to(core, cur)) {
 			bb = rz_analysis_get_block_at(core->analysis, cur);
 		}
-		if (!bb || !bb->ninstr || blockHasCallOrTrap(core, bb))
+		if (!bb || !bb->ninstr || blockStopsLinearFlow(core, bb))
 			break;
 		ut64 sw_va = UT64_MAX;
 		std::vector<Address> extracted;
@@ -299,6 +367,25 @@ void PcodeFixupPreprocessor::removeRizinJumpTableOverride(Funcdata *func, RizinA
 			func->removeJumpTable(jt);
 			return;
 		}
+	}
+}
+
+void PcodeFixupPreprocessor::pruneUnreachedJumpTableOverrides(Funcdata *func, std::unordered_set<ut64> &installed)
+{
+	if (!func)
+		return;
+	std::vector<JumpTable *> unreached;
+	for (int4 i = 0; i < func->numJumpTables(); ++i) {
+		JumpTable *jt = func->getJumpTable(i);
+		if (!jt || !jt->isOverride())
+			continue;
+		PcodeOp *ind = jt->getIndirectOp();
+		if (!ind || ind->isDead())
+			unreached.push_back(jt);
+	}
+	for (JumpTable *jt : unreached) {
+		installed.erase(jt->getOpAddress().getOffset());
+		func->removeJumpTable(jt);
 	}
 }
 
