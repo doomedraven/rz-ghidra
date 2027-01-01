@@ -28,6 +28,7 @@ class PcodeFixupPreprocessor
 		static void installRizinJumpTableOverride(ghidra::Funcdata *func, RizinArchitecture &arch, ut64 sw_va,
 			const std::vector<ghidra::Address> &targets);
 		static void removeRizinJumpTableOverride(ghidra::Funcdata *func, RizinArchitecture &arch, ut64 sw_va);
+		static void pruneUnreachedJumpTableOverrides(ghidra::Funcdata *func, std::unordered_set<ut64> &installed);
 };
 
 #endif
