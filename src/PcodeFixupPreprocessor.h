@@ -19,7 +19,12 @@ class PcodeFixupPreprocessor
 		static void fixupSharedReturnJumpToRelocs(RzAnalysisFunction *function, ghidra::Funcdata *func, RzCore *core, RizinArchitecture &arch);
 		static void applyRizinCfgHints(RzAnalysisFunction *function, ghidra::Funcdata *func, RzCore *core, RizinArchitecture &arch);
 		static void collectRizinJumpTableHints(RzAnalysisFunction *function, RzCore *core, RizinArchitecture &arch, RizinJumpTableHints &out);
-		static void findReachedRizinJumpTables(ghidra::Funcdata *func, const RizinJumpTableHints &hints,
+		static void collectDirectFrontierJumpTables(RzAnalysisFunction *function, RzCore *core, RizinArchitecture &arch,
+			const std::vector<ut64> &seeds, RizinJumpTableHints &hints,
+			const std::unordered_set<ut64> &installed, const std::unordered_set<ut64> &poisoned,
+			std::vector<ut64> &pending);
+		static void findReachedRizinJumpTables(ghidra::Funcdata *func, RzCore *core, RizinArchitecture &arch,
+			RizinJumpTableHints &hints,
 			const std::unordered_set<ut64> &installed, const std::unordered_set<ut64> &poisoned,
 			std::vector<ut64> &pending);
 		static void installRizinJumpTableOverride(ghidra::Funcdata *func, RizinArchitecture &arch, ut64 sw_va,
