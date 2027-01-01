@@ -31,3 +31,71 @@ int32_t fcn.00000000(int64_t arg1, int64_t arg2)
 }
 EOF
 RUN
+
+NAME=deobf mba de morgan and (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx f7d7f7d609f789f8f7d0c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+uint32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    
+    arg1._0_4_ = ~(uint32_t)arg1;
+    return ~((uint32_t)arg1 | ~in_ESI);
+}
+
+uint32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return in_EDI & in_ESI;
+}
+EOF
+RUN
+
+NAME=deobf mba or-sub-not and (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 89f8f7d089c209f029d0c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return (~in_EDI | in_ESI) - ~in_EDI;
+}
+
+uint32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return in_EDI & in_ESI;
+}
+EOF
+RUN

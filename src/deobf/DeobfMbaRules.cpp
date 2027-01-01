@@ -31,7 +31,7 @@ static bool vnSame(const Varnode *a, const Varnode *b) {
 }
 
 static bool matchNot(Varnode *vn, Varnode *&inner) {
-	if (!vn || !vn->isWritten()) {
+	if (!vn || !vn->isWritten() || vn->getSize() <= 0 || vn->getSize() > 8) {
 		return false;
 	}
 	PcodeOp *def = vn->getDef();
@@ -129,24 +129,91 @@ static bool matchNotOfBinOp(Varnode *vn, OpCode opc, Varnode *&a, Varnode *&b) {
 	return matchNot(vn, inner) && matchBinOp(inner, opc, a, b);
 }
 
+/**
+ * \brief Match -z expressed as CPUI_INT_2COMP(z) or CPUI_INT_MULT(z, -1)
+ *        (Ghidra's RuleSub2Add canonicalizes a - b into a + b * -1 during mainloop).
+ */
+static bool matchNegated(Varnode *vn, Varnode *&inner) {
+	if (!vn || !vn->isWritten() || vn->getSize() <= 0 || vn->getSize() > 8) {
+		return false;
+	}
+	PcodeOp *def = vn->getDef();
+	if (def->code() == CPUI_INT_2COMP) {
+		inner = def->getIn(0);
+		return inner->getSize() == vn->getSize();
+	}
+	if (def->code() == CPUI_INT_MULT) {
+		uintb neg1 = calc_mask(vn->getSize());
+		Varnode *m0 = def->getIn(0);
+		Varnode *m1 = def->getIn(1);
+		if (m1->isConstant() && (m1->getOffset() & neg1) == neg1) {
+			inner = m0;
+			return inner->getSize() == vn->getSize();
+		}
+		if (m0->isConstant() && (m0->getOffset() & neg1) == neg1) {
+			inner = m1;
+			return inner->getSize() == vn->getSize();
+		}
+	}
+	return false;
+}
+
+static Varnode *safeCloneInput(Funcdata &data, Varnode *vn) {
+	if (!vn) {
+		return nullptr;
+	}
+	if (vn->isConstant()) {
+		return data.newConstant(vn->getSize(), vn->getOffset());
+	}
+	if (vn->isFree()) {
+		return nullptr;
+	}
+	return vn;
+}
+
 static int4 rewriteBinOp(Funcdata &data, PcodeOp *op, OpCode new_opc, Varnode *a, Varnode *b) {
+	Varnode *na = safeCloneInput(data, a);
+	Varnode *nb = safeCloneInput(data, b);
+	if (!na || !nb) {
+		return 0;
+	}
 	data.opSetOpcode(op, new_opc);
-	data.opSetInput(op, a, 0);
-	data.opSetInput(op, b, 1);
+	data.opSetInput(op, na, 0);
+	data.opSetInput(op, nb, 1);
+	return 1;
+}
+
+static int4 rewriteUnaryToBinOp(Funcdata &data, PcodeOp *op, OpCode new_opc, Varnode *a, Varnode *b) {
+	Varnode *na = safeCloneInput(data, a);
+	Varnode *nb = safeCloneInput(data, b);
+	if (!na || !nb) {
+		return 0;
+	}
+	data.opSetOpcode(op, new_opc);
+	data.opSetInput(op, na, 0);
+	data.opInsertInput(op, nb, 1);
 	return 1;
 }
 
 static int4 rewriteCopy(Funcdata &data, PcodeOp *op, Varnode *src) {
+	Varnode *nsrc = safeCloneInput(data, src);
+	if (!nsrc) {
+		return 0;
+	}
 	data.opSetOpcode(op, CPUI_COPY);
 	data.opRemoveInput(op, 1);
-	data.opSetInput(op, src, 0);
+	data.opSetInput(op, nsrc, 0);
 	return 1;
 }
 
 static int4 rewriteUnary(Funcdata &data, PcodeOp *op, OpCode new_opc, Varnode *src) {
+	Varnode *nsrc = safeCloneInput(data, src);
+	if (!nsrc) {
+		return 0;
+	}
 	data.opSetOpcode(op, new_opc);
 	data.opRemoveInput(op, 1);
-	data.opSetInput(op, src, 0);
+	data.opSetInput(op, nsrc, 0);
 	return 1;
 }
 
@@ -180,19 +247,31 @@ public:
 	int4 applyOp(PcodeOp *op, Funcdata &data) override {
 		Varnode *lhs = op->getIn(0);
 		Varnode *rhs = op->getIn(1);
-		if (lhs->getSize() != rhs->getSize()) {
+		if (lhs->getSize() != rhs->getSize() || lhs->getSize() <= 0 || lhs->getSize() > 8) {
 			return 0;
 		}
 		const Varnode *sides[2][2] = { { lhs, rhs }, { rhs, lhs } };
+		uintb all_ones = calc_mask(lhs->getSize());
 
 		for (int s = 0; s < 2; s++) {
 			Varnode *p = const_cast<Varnode *>(sides[s][0]);
 			Varnode *q = const_cast<Varnode *>(sides[s][1]);
 
-			/* ~x + 1 -> -x */
+			/* ~(-x) + 1 -> x ; ~x + 1 -> -x */
 			Varnode *nx = nullptr;
 			if (q->isConstant() && q->getOffset() == 1 && matchNot(p, nx)) {
+				Varnode *neg_x = nullptr;
+				if (matchNegated(nx, neg_x)) {
+					return rewriteCopy(data, op, neg_x);
+				}
 				return rewriteUnary(data, op, CPUI_INT_2COMP, nx);
+			}
+
+			/* -(~x) + (-1) -> x */
+			Varnode *p_neg = nullptr;
+			if (q->isConstant() && (q->getOffset() & all_ones) == all_ones &&
+				matchNegated(p, p_neg) && matchNot(p_neg, nx)) {
+				return rewriteCopy(data, op, nx);
 			}
 
 			/* (x + ~y) + 1 -> x - y */
@@ -240,20 +319,31 @@ public:
 				return rewriteBinOp(data, op, CPUI_INT_OR, pos, neg);
 			}
 
-			/* Ghidra often canonicalizes a - b as a + (-b), so match:
+			/* Ghidra canonicalizes a - b as a + (-b) or a + b * -1, so match:
 			 * (x | y) + (-(x & y)) -> x ^ y
 			 * (x | y) + (-(x ^ y)) -> x & y
+			 * (~x | y) + (-(~x))   -> x & y
 			 * (x + y) + (-2*(x & y)) -> x ^ y
 			 * (x ^ y) + (-2*(~x & y)) -> x - y
 			 */
-			if (q->isWritten() && q->getDef()->code() == CPUI_INT_2COMP) {
-				Varnode *neg_in = q->getDef()->getIn(0);
+			Varnode *neg_in = nullptr;
+			if (matchNegated(q, neg_in)) {
 				if (matchBinOp(p, CPUI_INT_OR, oa, ob)) {
 					if (matchBinOp(neg_in, CPUI_INT_AND, aa, ab) && matchSamePair(oa, ob, aa, ab)) {
 						return rewriteBinOp(data, op, CPUI_INT_XOR, oa, ob);
 					}
 					if (matchBinOp(neg_in, CPUI_INT_XOR, xa, xb) && matchSamePair(oa, ob, xa, xb)) {
 						return rewriteBinOp(data, op, CPUI_INT_AND, oa, ob);
+					}
+					/* (~x | y) + (-(~x)) -> x & y */
+					Varnode *nx_neg = nullptr;
+					if (matchNot(neg_in, nx_neg)) {
+						if (vnSame(oa, neg_in)) {
+							return rewriteBinOp(data, op, CPUI_INT_AND, nx_neg, ob);
+						}
+						if (vnSame(ob, neg_in)) {
+							return rewriteBinOp(data, op, CPUI_INT_AND, nx_neg, oa);
+						}
 					}
 				}
 				if (matchBinOp(p, CPUI_INT_ADD, oa, ob)) {
@@ -272,6 +362,11 @@ public:
 					matchAndNot(mul_in, pos, neg) && matchSamePair(xa, xb, pos, neg)) {
 					/* (x ^ y) - 2*(y & ~x) -> x - y */
 					return rewriteBinOp(data, op, CPUI_INT_SUB, neg, pos);
+				}
+				/* 2*(x | y) + (-(x ^ y)) -> x + y */
+				if (matchMul2(p, mul_in) && matchBinOp(mul_in, CPUI_INT_OR, oa, ob) &&
+					matchBinOp(neg_in, CPUI_INT_XOR, xa, xb) && matchSamePair(oa, ob, xa, xb)) {
+					return rewriteBinOp(data, op, CPUI_INT_ADD, oa, ob);
 				}
 			}
 
@@ -298,15 +393,6 @@ public:
 					}
 				}
 			}
-
-			/* 2*(x | y) + (-(x ^ y)) -> x + y */
-			if (matchMul2(p, mul_in) && matchBinOp(mul_in, CPUI_INT_OR, oa, ob) &&
-				q->isWritten() && q->getDef()->code() == CPUI_INT_2COMP) {
-				Varnode *neg_in = q->getDef()->getIn(0);
-				if (matchBinOp(neg_in, CPUI_INT_XOR, xa, xb) && matchSamePair(oa, ob, xa, xb)) {
-					return rewriteBinOp(data, op, CPUI_INT_ADD, oa, ob);
-				}
-			}
 		}
 		return 0;
 	}
@@ -330,7 +416,7 @@ public:
 	int4 applyOp(PcodeOp *op, Funcdata &data) override {
 		Varnode *p = op->getIn(0);
 		Varnode *q = op->getIn(1);
-		if (p->getSize() != q->getSize()) {
+		if (p->getSize() != q->getSize() || p->getSize() <= 0 || p->getSize() > 8) {
 			return 0;
 		}
 		Varnode *oa = nullptr, *ob = nullptr;
@@ -338,6 +424,15 @@ public:
 		Varnode *xa = nullptr, *xb = nullptr;
 		Varnode *mul_in = nullptr;
 		Varnode *pos = nullptr, *neg = nullptr;
+
+		/* -(~x) - 1 -> x */
+		if (q->isConstant() && q->getOffset() == 1 &&
+			p->isWritten() && p->getDef()->code() == CPUI_INT_2COMP) {
+			Varnode *nx = nullptr;
+			if (matchNot(p->getDef()->getIn(0), nx)) {
+				return rewriteCopy(data, op, nx);
+			}
+		}
 
 		/* (x | y) - (x & y) -> x ^ y */
 		if (matchBinOp(p, CPUI_INT_OR, oa, ob)) {
@@ -347,6 +442,16 @@ public:
 			/* (x | y) - (x ^ y) -> x & y */
 			if (matchBinOp(q, CPUI_INT_XOR, xa, xb) && matchSamePair(oa, ob, xa, xb)) {
 				return rewriteBinOp(data, op, CPUI_INT_AND, oa, ob);
+			}
+			/* (~x | y) - (~x) -> x & y */
+			Varnode *nx_q = nullptr;
+			if (matchNot(q, nx_q)) {
+				if (vnSame(oa, q)) {
+					return rewriteBinOp(data, op, CPUI_INT_AND, nx_q, ob);
+				}
+				if (vnSame(ob, q)) {
+					return rewriteBinOp(data, op, CPUI_INT_AND, nx_q, oa);
+				}
 			}
 		}
 
@@ -410,17 +515,51 @@ public:
 		oplist.push_back(CPUI_INT_XOR);
 		oplist.push_back(CPUI_INT_OR);
 		oplist.push_back(CPUI_INT_AND);
+		oplist.push_back(CPUI_INT_NEGATE);
 	}
 	int4 applyOp(PcodeOp *op, Funcdata &data) override {
-		Varnode *lhs = op->getIn(0);
-		Varnode *rhs = op->getIn(1);
-		if (lhs->getSize() != rhs->getSize()) {
+		OpCode opc = op->code();
+		if (opc == CPUI_INT_NEGATE) {
+			Varnode *in0 = op->getIn(0);
+			if (!in0 || in0->getSize() <= 0 || in0->getSize() > 8) {
+				return 0;
+			}
+			/* De Morgan: ~(~x | ~y) -> x & y ; ~(~x & ~y) -> x | y */
+			Varnode *a = nullptr, *b = nullptr;
+			Varnode *nx = nullptr, *ny = nullptr;
+			if (matchBinOp(in0, CPUI_INT_OR, a, b) && matchNot(a, nx) && matchNot(b, ny)) {
+				return rewriteUnaryToBinOp(data, op, CPUI_INT_AND, nx, ny);
+			}
+			if (matchBinOp(in0, CPUI_INT_AND, a, b) && matchNot(a, nx) && matchNot(b, ny)) {
+				return rewriteUnaryToBinOp(data, op, CPUI_INT_OR, nx, ny);
+			}
 			return 0;
 		}
-		OpCode opc = op->code();
+		Varnode *lhs = op->getIn(0);
+		Varnode *rhs = op->getIn(1);
+		if (lhs->getSize() != rhs->getSize() || lhs->getSize() <= 0 || lhs->getSize() > 8) {
+			return 0;
+		}
 		const Varnode *sides[2][2] = { { lhs, rhs }, { rhs, lhs } };
 
 		if (opc == CPUI_INT_XOR) {
+			/* De Morgan when outer ~ is represented as XOR with all-ones:
+			 * (~x | ~y) ^ -1 -> x & y ; (~x & ~y) ^ -1 -> x | y */
+			uintb all_ones = calc_mask(lhs->getSize());
+			for (int s = 0; s < 2; s++) {
+				Varnode *p = const_cast<Varnode *>(sides[s][0]);
+				Varnode *q = const_cast<Varnode *>(sides[s][1]);
+				if (q->isConstant() && (q->getOffset() & all_ones) == all_ones) {
+					Varnode *a = nullptr, *b = nullptr;
+					Varnode *nx = nullptr, *ny = nullptr;
+					if (matchBinOp(p, CPUI_INT_OR, a, b) && matchNot(a, nx) && matchNot(b, ny)) {
+						return rewriteBinOp(data, op, CPUI_INT_AND, nx, ny);
+					}
+					if (matchBinOp(p, CPUI_INT_AND, a, b) && matchNot(a, nx) && matchNot(b, ny)) {
+						return rewriteBinOp(data, op, CPUI_INT_OR, nx, ny);
+					}
+				}
+			}
 			/* (~x) ^ (~y) -> x ^ y */
 			Varnode *nx = nullptr, *ny = nullptr;
 			if (matchNot(lhs, nx) && matchNot(rhs, ny)) {
@@ -494,7 +633,6 @@ public:
 			return 0;
 		}
 
-		(void)rewriteCopy;
 		return 0;
 	}
 };
