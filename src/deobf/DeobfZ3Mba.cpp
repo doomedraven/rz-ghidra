@@ -10,8 +10,11 @@
 #include <z3++.h>
 #endif
 
+#include <algorithm>
 #include <array>
+#include <memory>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 using namespace ghidra;
@@ -39,13 +42,16 @@ constexpr int kMinTreeOps = 5;
 constexpr int kMaxTreeOps = 64;
 constexpr int kMaxTreeDepth = 16;
 constexpr size_t kMaxLeaves = 3;
-constexpr size_t kNumSamples = 8;
+constexpr size_t kNumSamples = 11;
 
 constexpr std::array<std::array<uint64_t, 3>, kNumSamples> kSampleInputs = {{
-	{ 0x0000000000000000ULL, 0x0000000000000000ULL, 0x0000000000000000ULL },
-	{ 0x0000000000000001ULL, 0x0000000000000000ULL, 0x0000000000000000ULL },
-	{ 0x0000000000000000ULL, 0x0000000000000001ULL, 0x0000000000000000ULL },
-	{ 0x0000000000000000ULL, 0x0000000000000000ULL, 0x0000000000000001ULL },
+	{ 0x0000000000000000ULL, 0x0000000000000000ULL, 0x0000000000000000ULL }, // 0: zero
+	{ 0x0000000000000001ULL, 0x0000000000000000ULL, 0x0000000000000000ULL }, // 1: e0
+	{ 0x0000000000000000ULL, 0x0000000000000001ULL, 0x0000000000000000ULL }, // 2: e1
+	{ 0x0000000000000000ULL, 0x0000000000000000ULL, 0x0000000000000001ULL }, // 3: e2
+	{ 0xffffffffffffffffULL, 0x0000000000000000ULL, 0x0000000000000000ULL }, // 4: all-ones v0
+	{ 0x0000000000000000ULL, 0xffffffffffffffffULL, 0x0000000000000000ULL }, // 5: all-ones v1
+	{ 0x0000000000000000ULL, 0x0000000000000000ULL, 0xffffffffffffffffULL }, // 6: all-ones v2
 	{ 0xffffffffffffffffULL, 0x5555555555555555ULL, 0xaaaaaaaaaaaaaaaaULL },
 	{ 0x123456789abcdef0ULL, 0xfedcba9876543210ULL, 0x0f0f0f0f0f0f0f0fULL },
 	{ 0x8000000080000000ULL, 0x7fffffff7fffffffULL, 0xdeadbeefcafebabeULL },
@@ -181,19 +187,27 @@ bool evalConcrete(
 	const SubtreeInfo &info,
 	const std::array<uint64_t, 3> &vals,
 	int depth,
+	std::unordered_map<const Varnode *, uint64_t> &memo,
 	uint64_t &out)
 {
 	if (!vn || depth > kMaxTreeDepth)
 		return false;
+	auto mit = memo.find(vn);
+	if (mit != memo.end()) {
+		out = mit->second;
+		return true;
+	}
 	const int4 sz = vn->getSize();
 	const uint64_t mask = maskForBytes(sz);
 	if (vn->isConstant()) {
 		out = vn->getOffset() & mask;
+		memo.emplace(vn, out);
 		return true;
 	}
 	auto lit = info.leaf_index.find(vn);
 	if (lit != info.leaf_index.end()) {
 		out = vals[lit->second] & mask;
+		memo.emplace(vn, out);
 		return true;
 	}
 	if (!vn->isWritten())
@@ -207,31 +221,36 @@ bool evalConcrete(
 	case CPUI_COPY:
 	case CPUI_CAST:
 	case CPUI_INT_ZEXT:
-		if (!evalConcrete(def->getIn(0), info, vals, depth + 1, a))
+		if (!evalConcrete(def->getIn(0), info, vals, depth + 1, memo, a))
 			return false;
 		out = a & mask;
+		memo.emplace(vn, out);
 		return true;
 	case CPUI_INT_SEXT:
-		if (!evalConcrete(def->getIn(0), info, vals, depth + 1, a))
+		if (!evalConcrete(def->getIn(0), info, vals, depth + 1, memo, a))
 			return false;
 		out = static_cast<uint64_t>(signExtendBytes(a, def->getIn(0)->getSize())) & mask;
+		memo.emplace(vn, out);
 		return true;
 	case CPUI_SUBPIECE: {
-		if (!evalConcrete(def->getIn(0), info, vals, depth + 1, a))
+		if (!evalConcrete(def->getIn(0), info, vals, depth + 1, memo, a))
 			return false;
 		uint64_t shift_bytes = def->getIn(1)->getOffset();
 		out = (shift_bytes >= 8) ? 0 : ((a >> (shift_bytes * 8)) & mask);
+		memo.emplace(vn, out);
 		return true;
 	}
 	case CPUI_INT_NEGATE:
-		if (!evalConcrete(def->getIn(0), info, vals, depth + 1, a))
+		if (!evalConcrete(def->getIn(0), info, vals, depth + 1, memo, a))
 			return false;
 		out = (~a) & mask;
+		memo.emplace(vn, out);
 		return true;
 	case CPUI_INT_2COMP:
-		if (!evalConcrete(def->getIn(0), info, vals, depth + 1, a))
+		if (!evalConcrete(def->getIn(0), info, vals, depth + 1, memo, a))
 			return false;
 		out = (0 - a) & mask;
+		memo.emplace(vn, out);
 		return true;
 	case CPUI_INT_ADD:
 	case CPUI_INT_SUB:
@@ -242,46 +261,48 @@ bool evalConcrete(
 	case CPUI_INT_LEFT:
 	case CPUI_INT_RIGHT:
 	case CPUI_INT_SRIGHT: {
-		if (!evalConcrete(def->getIn(0), info, vals, depth + 1, a) ||
-			!evalConcrete(def->getIn(1), info, vals, depth + 1, b))
+		if (!evalConcrete(def->getIn(0), info, vals, depth + 1, memo, a) ||
+			!evalConcrete(def->getIn(1), info, vals, depth + 1, memo, b))
 			return false;
 		const unsigned bits = static_cast<unsigned>(sz * 8);
 		switch (def->code()) {
 		case CPUI_INT_ADD:
 			out = (a + b) & mask;
-			return true;
+			break;
 		case CPUI_INT_SUB:
 			out = (a - b) & mask;
-			return true;
+			break;
 		case CPUI_INT_XOR:
 			out = (a ^ b) & mask;
-			return true;
+			break;
 		case CPUI_INT_AND:
 			out = (a & b) & mask;
-			return true;
+			break;
 		case CPUI_INT_OR:
 			out = (a | b) & mask;
-			return true;
+			break;
 		case CPUI_INT_MULT:
 			out = (a * b) & mask;
-			return true;
+			break;
 		case CPUI_INT_LEFT:
 			out = (b >= bits) ? 0 : ((a << b) & mask);
-			return true;
+			break;
 		case CPUI_INT_RIGHT:
 			out = (b >= bits) ? 0 : ((a >> b) & mask);
-			return true;
+			break;
 		case CPUI_INT_SRIGHT: {
 			int64_t sa = signExtendBytes(a, sz);
 			if (b >= bits)
 				out = (sa < 0) ? mask : 0;
 			else
 				out = static_cast<uint64_t>(sa >> b) & mask;
-			return true;
+			break;
 		}
 		default:
 			return false;
 		}
+		memo.emplace(vn, out);
+		return true;
 	}
 	default:
 		return false;
@@ -379,33 +400,43 @@ z3::expr buildZ3Expr(
 		z3::expr a = get(def->getIn(0));
 		z3::expr b = get(def->getIn(1));
 		unsigned b_bits = static_cast<unsigned>(def->getIn(1)->getSize() * 8);
-		if (b_bits < bits)
-			b = z3::zext(b, bits - b_bits);
-		else if (b_bits > bits)
-			b = b.extract(bits - 1, 0);
-		res = z3::shl(a, b);
+		if (b_bits < bits) {
+			res = z3::shl(a, z3::zext(b, bits - b_bits));
+		} else if (b_bits > bits) {
+			z3::expr oob = z3::uge(b, ctx.bv_val(static_cast<uint64_t>(bits), b_bits));
+			res = z3::ite(oob, ctx.bv_val(0, bits), z3::shl(a, b.extract(bits - 1, 0)));
+		} else {
+			res = z3::shl(a, b);
+		}
 		break;
 	}
 	case CPUI_INT_RIGHT: {
 		z3::expr a = get(def->getIn(0));
 		z3::expr b = get(def->getIn(1));
 		unsigned b_bits = static_cast<unsigned>(def->getIn(1)->getSize() * 8);
-		if (b_bits < bits)
-			b = z3::zext(b, bits - b_bits);
-		else if (b_bits > bits)
-			b = b.extract(bits - 1, 0);
-		res = z3::lshr(a, b);
+		if (b_bits < bits) {
+			res = z3::lshr(a, z3::zext(b, bits - b_bits));
+		} else if (b_bits > bits) {
+			z3::expr oob = z3::uge(b, ctx.bv_val(static_cast<uint64_t>(bits), b_bits));
+			res = z3::ite(oob, ctx.bv_val(0, bits), z3::lshr(a, b.extract(bits - 1, 0)));
+		} else {
+			res = z3::lshr(a, b);
+		}
 		break;
 	}
 	case CPUI_INT_SRIGHT: {
 		z3::expr a = get(def->getIn(0));
 		z3::expr b = get(def->getIn(1));
 		unsigned b_bits = static_cast<unsigned>(def->getIn(1)->getSize() * 8);
-		if (b_bits < bits)
-			b = z3::zext(b, bits - b_bits);
-		else if (b_bits > bits)
-			b = b.extract(bits - 1, 0);
-		res = z3::ashr(a, b);
+		if (b_bits < bits) {
+			res = z3::ashr(a, z3::zext(b, bits - b_bits));
+		} else if (b_bits > bits) {
+			z3::expr oob = z3::uge(b, ctx.bv_val(static_cast<uint64_t>(bits), b_bits));
+			z3::expr sign_fill = z3::ashr(a, ctx.bv_val(static_cast<uint64_t>(bits - 1), bits));
+			res = z3::ite(oob, sign_fill, z3::ashr(a, b.extract(bits - 1, 0)));
+		} else {
+			res = z3::ashr(a, b);
+		}
 		break;
 	}
 	default:
@@ -418,14 +449,15 @@ z3::expr buildZ3Expr(
 enum class CandidateKind {
 	CONST,
 	VAR,
-	UNARY,      // ~x, -x
-	VAR_CONST,  // x op c
-	BIN,        // x op y
-	NOT_BIN,    // ~(x op y)
-	AND_NOT,    // x & ~y
-	OR_NOT,     // x | ~y
-	AFFINE,     // c0*x0 + c1*x1 + c2*x2 + k
-	TERNARY_BIN // (x0 op x1) op x2
+	UNARY,         // ~x, -x
+	VAR_CONST,     // x op c
+	BIN,           // x op y
+	BIN_XOR_CONST, // (x ^ y) ^ k
+	NOT_BIN,       // ~(x op y)
+	AND_NOT,       // x & ~y
+	OR_NOT,        // x | ~y
+	AFFINE,        // c0*x0 + c1*x1 + c2*x2 + k
+	TERNARY_BIN    // (x0 op x1) op x2
 };
 
 struct Candidate {
@@ -475,6 +507,8 @@ uint64_t evalCandidate(const Candidate &cand, const std::array<uint64_t, 3> &v, 
 		default: return 0;
 		}
 	}
+	case CandidateKind::BIN_XOR_CONST:
+		return (v[cand.a] ^ v[cand.b] ^ cand.k) & mask;
 	case CandidateKind::NOT_BIN: {
 		uint64_t x = v[cand.a] & mask;
 		uint64_t y = v[cand.b] & mask;
@@ -544,6 +578,8 @@ z3::expr candidateToZ3(
 		case CPUI_INT_MULT: return vars[cand.a] * vars[cand.b];
 		default: return bv(0);
 		}
+	case CandidateKind::BIN_XOR_CONST:
+		return vars[cand.a] ^ vars[cand.b] ^ bv(cand.k);
 	case CandidateKind::NOT_BIN:
 		switch (cand.opc) {
 		case CPUI_INT_XOR: return ~(vars[cand.a] ^ vars[cand.b]);
@@ -627,13 +663,18 @@ std::vector<Candidate> generateMatchingCandidates(
 			addIfMatchesSamples(u, targets, mask, orig_cost, matches);
 		}
 
-		// Derive constant from sample 0 (all zeros) and sample (i+1) (unit vector e_i)
+		// Derive constant from sample 0 (all zeros), sample (i+1) (unit e_i),
+		// and sample (4+i) (all-ones on leaf i).
 		uint64_t k_add = targets[0];
 		uint64_t k_xor = targets[0];
+		uint64_t k_or = targets[0];
+		uint64_t k_and = targets[4 + i];
 		uint64_t k_mul = (targets[i + 1] - targets[0]) & mask;
-		for (auto [opc, kval] : std::array<std::pair<OpCode, uint64_t>, 3>{{
+		for (auto [opc, kval] : std::array<std::pair<OpCode, uint64_t>, 5>{{
 			{ CPUI_INT_ADD, k_add },
 			{ CPUI_INT_XOR, k_xor },
+			{ CPUI_INT_OR, k_or },
+			{ CPUI_INT_AND, k_and },
 			{ CPUI_INT_MULT, k_mul },
 		}}) {
 			Candidate vc;
@@ -664,6 +705,16 @@ std::vector<Candidate> generateMatchingCandidates(
 					addIfMatchesSamples(b, targets, mask, orig_cost, matches);
 				}
 				if (i < j) {
+					if (targets[0] != 0) {
+						Candidate bxc;
+						bxc.kind = CandidateKind::BIN_XOR_CONST;
+						bxc.opc = CPUI_INT_XOR;
+						bxc.a = i;
+						bxc.b = j;
+						bxc.k = targets[0] & mask;
+						bxc.cost = 2;
+						addIfMatchesSamples(bxc, targets, mask, orig_cost, matches);
+					}
 					for (OpCode opc : { CPUI_INT_XOR, CPUI_INT_AND, CPUI_INT_OR }) {
 						Candidate nb;
 						nb.kind = CandidateKind::NOT_BIN;
@@ -732,6 +783,9 @@ std::vector<Candidate> generateMatchingCandidates(
 			addIfMatchesSamples(aff, targets, mask, orig_cost, matches);
 	}
 
+	std::stable_sort(matches.begin(), matches.end(), [](const Candidate &lhs, const Candidate &rhs) {
+		return lhs.cost < rhs.cost;
+	});
 	return matches;
 }
 
@@ -793,6 +847,11 @@ void materializeCandidate(Funcdata &data, PcodeOp *op, const Candidate &cand, co
 	case CandidateKind::BIN:
 		rewriteWithBinary(data, op, cand.opc, leaves[cand.a], leaves[cand.b]);
 		return;
+	case CandidateKind::BIN_XOR_CONST: {
+		Varnode *tmp = emitOpBefore(data, op, CPUI_INT_XOR, sz, leaves[cand.a], leaves[cand.b]);
+		rewriteWithBinary(data, op, CPUI_INT_XOR, tmp, data.newConstant(sz, cand.k & mask));
+		return;
+	}
 	case CandidateKind::NOT_BIN: {
 		Varnode *tmp = emitOpBefore(data, op, cand.opc, sz, leaves[cand.a], leaves[cand.b]);
 		rewriteWithUnary(data, op, CPUI_INT_NEGATE, tmp);
@@ -859,7 +918,8 @@ int4 ActionDeobfZ3Mba::apply(Funcdata &data)
 	if (queries_used >= kMaxZ3QueriesPerFunc)
 		return 0;
 
-	std::vector<PcodeOp *> candidates;
+	std::vector<PcodeOp *> worklist;
+	std::unordered_set<const PcodeOp *> queued;
 	for (auto it = data.beginOpAlive(); it != data.endOpAlive(); ++it) {
 		PcodeOp *op = *it;
 		if (!op || !isMbaRootOp(op->code()))
@@ -873,18 +933,20 @@ int4 ActionDeobfZ3Mba::apply(Funcdata &data)
 			isMbaRootOp(lone->code()) && lone->getOut() &&
 			lone->getOut()->getSize() == out->getSize())
 			continue;
-		candidates.push_back(op);
+		if (queued.insert(op).second)
+			worklist.push_back(op);
 	}
 
-	if (candidates.empty())
+	if (worklist.empty())
 		return 0;
 
-	z3::context ctx;
+	std::unique_ptr<z3::context> ctx;
 
-	for (PcodeOp *op : candidates) {
+	for (size_t wi = 0; wi < worklist.size(); ++wi) {
 		if (queries_used >= kMaxZ3QueriesPerFunc)
 			break;
-		if (op->isDead() || !op->getOut())
+		PcodeOp *op = worklist[wi];
+		if (!op || op->isDead() || !op->getOut())
 			continue;
 
 		Varnode *root = op->getOut();
@@ -893,15 +955,28 @@ int4 ActionDeobfZ3Mba::apply(Funcdata &data)
 		const uint64_t mask = maskForBytes(sz);
 
 		SubtreeInfo info;
-		if (!collectSubtree(root, sz, 0, info))
+		if (!collectSubtree(root, sz, 0, info)) {
+			// Oversized maximal root: fall back top-down to same-block MBA child roots.
+			for (int4 i = 0; i < op->numInput(); ++i) {
+				Varnode *in = op->getIn(i);
+				if (!in || !in->isWritten() || in->getSize() != sz)
+					continue;
+				PcodeOp *child = in->getDef();
+				if (child && !child->isDead() && child->getParent() == op->getParent() &&
+					isMbaRootOp(child->code()) && queued.insert(child).second) {
+					worklist.push_back(child);
+				}
+			}
 			continue;
+		}
 		if (info.op_count < kMinTreeOps || info.leaves.empty())
 			continue;
 
 		std::array<uint64_t, kNumSamples> targets{};
 		bool eval_ok = true;
 		for (size_t s = 0; s < kNumSamples; ++s) {
-			if (!evalConcrete(root, info, kSampleInputs[s], 0, targets[s])) {
+			std::unordered_map<const Varnode *, uint64_t> eval_memo;
+			if (!evalConcrete(root, info, kSampleInputs[s], 0, eval_memo, targets[s])) {
 				eval_ok = false;
 				break;
 			}
@@ -913,29 +988,35 @@ int4 ActionDeobfZ3Mba::apply(Funcdata &data)
 		if (matching.empty())
 			continue;
 
-		// Build Z3 AST once for this root expression.
+		if (!ctx)
+			ctx = std::make_unique<z3::context>();
+
+		// Build Z3 AST and solver once for this root expression.
 		std::vector<z3::expr> leaf_vars;
 		leaf_vars.reserve(info.leaves.size());
 		for (size_t i = 0; i < info.leaves.size(); ++i)
-			leaf_vars.push_back(ctx.bv_const(("v" + std::to_string(i)).c_str(), bits));
+			leaf_vars.push_back(ctx->bv_const(("v" + std::to_string(i)).c_str(), bits));
 
 		std::unordered_map<const Varnode *, z3::expr> memo;
-		z3::expr orig_expr = buildZ3Expr(root, info, ctx, leaf_vars, memo);
+		z3::expr orig_expr = buildZ3Expr(root, info, *ctx, leaf_vars, memo);
+
+		z3::solver solver(*ctx);
+		z3::params p(*ctx);
+		p.set("timeout", kZ3TimeoutMs);
+		solver.set(p);
 
 		for (const Candidate &cand : matching) {
 			if (queries_used >= kMaxZ3QueriesPerFunc)
 				break;
 			queries_used++;
 
-			z3::solver solver(ctx);
-			z3::params p(ctx);
-			p.set("timeout", kZ3TimeoutMs);
-			solver.set(p);
-
-			z3::expr cand_expr = candidateToZ3(cand, ctx, leaf_vars, bits, mask);
+			solver.push();
+			z3::expr cand_expr = candidateToZ3(cand, *ctx, leaf_vars, bits, mask);
 			solver.add(orig_expr != cand_expr);
+			z3::check_result cres = solver.check();
+			solver.pop();
 
-			if (solver.check() == z3::unsat) {
+			if (cres == z3::unsat) {
 				materializeCandidate(data, op, cand, info.leaves, mask);
 				count += 1;
 				break;
