@@ -51,6 +51,22 @@ static bool isIndirectJumpOp(ut32 op_type)
 		op_type == RZ_ANALYSIS_OP_TYPE_IRJMP;
 }
 
+static bool isIndirectJumpAt(RzCore *core, ut64 addr)
+{
+	if (!core || !core->analysis || !core->io || addr == UT64_MAX)
+		return false;
+	ut8 buf[32] = { 0 };
+	int nread = rz_io_nread_at(core->io, addr, buf, sizeof(buf));
+	if (nread <= 0)
+		return false;
+	RzAnalysisOp op;
+	rz_analysis_op_init(&op);
+	bool ok = rz_analysis_op(core->analysis, &op, addr, buf, nread, RZ_ANALYSIS_OP_MASK_BASIC) > 0 &&
+		isIndirectJumpOp(op.type & RZ_ANALYSIS_OP_TYPE_MASK);
+	rz_analysis_op_fini(&op);
+	return ok;
+}
+
 static bool extractJumpTableHintFromBlock(RzAnalysisBlock *bb, RzCore *core, RizinArchitecture &arch,
 	ut64 &sw_va_out, std::vector<Address> &targets_out)
 {
@@ -65,6 +81,8 @@ static bool extractJumpTableHintFromBlock(RzAnalysisBlock *bb, RzCore *core, Riz
 	ut64 sw_va = term_addr;
 	if (bb->switch_op && bb->switch_op->cases) {
 		sw_va = bb->switch_op->addr != UT64_MAX ? bb->switch_op->addr : term_addr;
+		if (!isIndirectJumpAt(core, sw_va))
+			return false;
 		void **cit;
 		rz_pvector_foreach(bb->switch_op->cases, cit) {
 			RzAnalysisCaseOp *cop = static_cast<RzAnalysisCaseOp *>(*cit);
@@ -77,17 +95,10 @@ static bool extractJumpTableHintFromBlock(RzAnalysisBlock *bb, RzCore *core, Riz
 		isExecutableTarget(core, bb->jump) && isExecutableTarget(core, bb->fail)) {
 		// Intra-block indirect-register branches (e.g., cmov-selected targets) may be stored
 		// directly in bb->jump/bb->fail without creating a switch_op.
-		RzAnalysisOp op;
-		rz_analysis_op_init(&op);
-		ut8 buf[32] = { 0 };
-		int nread = rz_io_nread_at(core->io, term_addr, buf, sizeof(buf));
-		if (nread > 0 &&
-			rz_analysis_op(core->analysis, &op, term_addr, buf, nread, RZ_ANALYSIS_OP_MASK_BASIC) > 0 &&
-			isIndirectJumpOp(op.type & RZ_ANALYSIS_OP_TYPE_MASK)) {
+		if (isIndirectJumpAt(core, term_addr)) {
 			targets_out.emplace_back(code_spc, bb->jump);
 			targets_out.emplace_back(code_spc, bb->fail);
 		}
-		rz_analysis_op_fini(&op);
 	}
 	if (targets_out.size() < 2 || targets_out.size() > 512) {
 		targets_out.clear();
@@ -97,13 +108,23 @@ static bool extractJumpTableHintFromBlock(RzAnalysisBlock *bb, RzCore *core, Riz
 	return true;
 }
 
+static bool hasRizinJumpHint(RzCore *core, ut64 addr)
+{
+	if (!core || !core->analysis || addr == UT64_MAX)
+		return false;
+	RzAnalysisHint *hint = rz_analysis_hint_get(core->analysis, addr);
+	bool has = hint && hint->jump != UT64_MAX;
+	rz_analysis_hint_free(hint);
+	return has;
+}
+
 static bool blockHasCallOrTrap(RzCore *core, RzAnalysisBlock *bb)
 {
 	if (!core || !core->analysis || !bb || !bb->ninstr)
 		return true;
 	for (size_t i = 0; i < bb->ninstr; ++i) {
 		ut64 ia = rz_analysis_block_get_op_addr(bb, i);
-		if (ia == UT64_MAX)
+		if (ia == UT64_MAX || hasRizinJumpHint(core, ia))
 			return true;
 		ut8 buf[32] = { 0 };
 		int nread = rz_io_nread_at(core->io, ia, buf, sizeof(buf));
@@ -124,7 +145,8 @@ static bool blockHasCallOrTrap(RzCore *core, RzAnalysisBlock *bb)
 			op_type == RZ_ANALYSIS_OP_TYPE_SWI ||
 			op_type == RZ_ANALYSIS_OP_TYPE_TRAP ||
 			op_type == RZ_ANALYSIS_OP_TYPE_ILL ||
-			op_type == RZ_ANALYSIS_OP_TYPE_UNK;
+			op_type == RZ_ANALYSIS_OP_TYPE_UNK ||
+			op_type == RZ_ANALYSIS_OP_TYPE_RET;
 		if (!stops && i + 1 == bb->ninstr && op_type == RZ_ANALYSIS_OP_TYPE_JMP &&
 			op.jump != UT64_MAX && rz_core_get_reloc_to(core, op.jump) != nullptr) {
 			stops = true;
@@ -151,12 +173,10 @@ void PcodeFixupPreprocessor::collectRizinJumpTableHints(RzAnalysisFunction *func
 	}
 }
 
-void PcodeFixupPreprocessor::collectDirectFrontierJumpTables(RzAnalysisFunction *function, RzCore *core, RizinArchitecture &arch,
-	const std::vector<ut64> &seeds, RizinJumpTableHints &hints,
-	const std::unordered_set<ut64> &installed, const std::unordered_set<ut64> &poisoned,
-	std::vector<ut64> &pending)
+void PcodeFixupPreprocessor::collectEntryLinearJumpTables(RzAnalysisFunction *function, RzCore *core, RizinArchitecture &arch,
+	RizinJumpTableHints &hints, std::vector<ut64> &pending)
 {
-	if (!function || !core || !core->analysis || seeds.empty())
+	if (!function || !core || !core->analysis)
 		return;
 	std::unordered_map<ut64, RzAnalysisBlock *> bb_by_addr;
 	if (function->bbs) {
@@ -167,46 +187,34 @@ void PcodeFixupPreprocessor::collectDirectFrontierJumpTables(RzAnalysisFunction 
 				bb_by_addr.emplace(bb->addr, bb);
 		}
 	}
-	std::unordered_set<ut64> visited_bbs;
-	std::unordered_set<ut64> queued_sw(pending.begin(), pending.end());
-	std::vector<ut64> worklist = seeds;
-	size_t wi = 0;
-	while (wi < worklist.size() && visited_bbs.size() < 512) {
-		ut64 addr = worklist[wi++];
-		if (addr == UT64_MAX || !visited_bbs.insert(addr).second)
-			continue;
+	// Follow ONLY strictly linear, unconditional, call-free, override-free hops from function->addr
+	// (max 4 hops) so the single seeded entry switch is mathematically guaranteed to be reached by
+	// FlowInfo::fallthru() and cannot leave JumpTable::indirect == NULL.
+	std::unordered_set<ut64> visited;
+	ut64 cur = function->addr;
+	for (int hop = 0; hop < 4 && cur != UT64_MAX; ++hop) {
+		if (!visited.insert(cur).second)
+			break;
 		RzAnalysisBlock *bb = nullptr;
-		auto found = bb_by_addr.find(addr);
+		auto found = bb_by_addr.find(cur);
 		if (found != bb_by_addr.end()) {
 			bb = found->second;
-		} else if (!rz_analysis_noreturn_at(core->analysis, addr) && !rz_core_get_reloc_to(core, addr)) {
-			bb = rz_analysis_get_block_at(core->analysis, addr);
+		} else if (!rz_analysis_noreturn_at(core->analysis, cur) && !rz_core_get_reloc_to(core, cur)) {
+			bb = rz_analysis_get_block_at(core->analysis, cur);
 		}
 		if (!bb || !bb->ninstr || blockHasCallOrTrap(core, bb))
-			continue;
-		ut64 term_addr = rz_analysis_block_get_op_addr(bb, bb->ninstr - 1);
-		if (term_addr == UT64_MAX)
-			continue;
-		ut64 sw_va = (bb->switch_op && bb->switch_op->addr != UT64_MAX) ? bb->switch_op->addr : term_addr;
-		if (hints.find(sw_va) == hints.end()) {
-			ut64 extracted_va = UT64_MAX;
-			std::vector<Address> extracted_targets;
-			if (extractJumpTableHintFromBlock(bb, core, arch, extracted_va, extracted_targets)) {
-				sw_va = extracted_va;
-				hints.emplace(sw_va, std::move(extracted_targets));
-			}
+			break;
+		ut64 sw_va = UT64_MAX;
+		std::vector<Address> extracted;
+		if (extractJumpTableHintFromBlock(bb, core, arch, sw_va, extracted)) {
+			if (hints.find(sw_va) == hints.end())
+				hints.emplace(sw_va, std::move(extracted));
+			pending.push_back(sw_va);
+			break;
 		}
-		if (hints.find(sw_va) != hints.end()) {
-			// Stop at depth-1 frontier: do not expand through uninstalled switches in the same batch.
-			if (!installed.count(sw_va) && !poisoned.count(sw_va) && queued_sw.insert(sw_va).second) {
-				pending.push_back(sw_va);
-			}
-			continue;
-		}
-		if (bb->jump != UT64_MAX)
-			worklist.push_back(bb->jump);
-		if (bb->fail != UT64_MAX)
-			worklist.push_back(bb->fail);
+		if (bb->fail != UT64_MAX || bb->jump == UT64_MAX)
+			break;
+		cur = bb->jump;
 	}
 }
 
@@ -228,6 +236,8 @@ void PcodeFixupPreprocessor::findReachedRizinJumpTables(Funcdata *func, RzCore *
 				continue;
 			ut64 va = op->getAddr().getOffset();
 			if (installed.count(va) || poisoned.count(va) || !queued.insert(va).second)
+				continue;
+			if (hasRizinJumpHint(core, va))
 				continue;
 			if (hints.find(va) == hints.end()) {
 				// Lazily inspect analysis blocks at this reached indirect-branch site so
