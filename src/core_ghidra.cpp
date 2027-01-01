@@ -247,21 +247,15 @@ static void Decompile(RzCore *core, ut64 addr, DecompileMode mode, std::stringst
 	try
 	{
 #endif
-		if (deobf_opts.enabled && !rz_jts.empty()) {
+		if (deobf_opts.enabled) {
 			std::unordered_set<ut64> installed_jts;
 			std::unordered_set<ut64> poisoned_jts;
+			std::vector<ut64> frontier_seeds = { function->addr };
 			action->setBreakPoint(Action::break_start, "fullloop");
-			action->reset(*func);
-			res = action->perform(*func);
-			for (int wave = 0; wave < 32 && res < 0; ++wave) {
-				std::vector<ut64> pending;
-				PcodeFixupPreprocessor::findReachedRizinJumpTables(
-					func, rz_jts, installed_jts, poisoned_jts, pending);
-				if (pending.empty())
-					break;
-				arch.clearAnalysis(func);
-				arch.commentdb->clearType(func->getAddress(), Comment::warning | Comment::warningheader);
-				for (ut64 va : pending) {
+
+			auto runWave = [&](const std::vector<ut64> &batch, std::vector<ut64> &committed_out) {
+				committed_out.clear();
+				for (ut64 va : batch) {
 					PcodeFixupPreprocessor::installRizinJumpTableOverride(func, arch, va, rz_jts[va]);
 					installed_jts.insert(va);
 				}
@@ -272,37 +266,74 @@ static void Decompile(RzCore *core, ut64 addr, DecompileMode mode, std::stringst
 				} catch (const LowlevelError &) {
 					wave_ok = false;
 				}
-				if (!wave_ok) {
-					arch.clearAnalysis(func);
-					arch.commentdb->clearType(func->getAddress(), Comment::warning | Comment::warningheader);
-					for (ut64 va : pending) {
-						PcodeFixupPreprocessor::removeRizinJumpTableOverride(func, arch, va);
-						installed_jts.erase(va);
-					}
-					if (pending.size() == 1) {
-						poisoned_jts.insert(pending[0]);
-					} else {
-						for (ut64 va : pending) {
-							PcodeFixupPreprocessor::installRizinJumpTableOverride(func, arch, va, rz_jts[va]);
-							bool ok_one = true;
-							try {
-								action->reset(*func);
-								res = action->perform(*func);
-							} catch (const LowlevelError &) {
-								ok_one = false;
-							}
-							arch.clearAnalysis(func);
-							arch.commentdb->clearType(func->getAddress(), Comment::warning | Comment::warningheader);
-							if (ok_one) {
-								installed_jts.insert(va);
-							} else {
-								PcodeFixupPreprocessor::removeRizinJumpTableOverride(func, arch, va);
-								poisoned_jts.insert(va);
-							}
+				if (wave_ok) {
+					committed_out = batch;
+					return;
+				}
+				arch.clearAnalysis(func);
+				arch.commentdb->clearType(func->getAddress(), Comment::warning | Comment::warningheader);
+				for (ut64 va : batch) {
+					PcodeFixupPreprocessor::removeRizinJumpTableOverride(func, arch, va);
+					installed_jts.erase(va);
+				}
+				if (batch.size() == 1) {
+					poisoned_jts.insert(batch[0]);
+				} else if (batch.size() > 1) {
+					for (ut64 va : batch) {
+						PcodeFixupPreprocessor::installRizinJumpTableOverride(func, arch, va, rz_jts[va]);
+						bool ok_one = true;
+						try {
+							action->reset(*func);
+							res = action->perform(*func);
+						} catch (const LowlevelError &) {
+							ok_one = false;
+						}
+						arch.clearAnalysis(func);
+						arch.commentdb->clearType(func->getAddress(), Comment::warning | Comment::warningheader);
+						if (ok_one) {
+							installed_jts.insert(va);
+							committed_out.push_back(va);
+						} else {
+							PcodeFixupPreprocessor::removeRizinJumpTableOverride(func, arch, va);
+							poisoned_jts.insert(va);
 						}
 					}
-					action->reset(*func);
-					res = action->perform(*func);
+				}
+				action->reset(*func);
+				res = action->perform(*func);
+			};
+
+			// Wave 0: pre-seed only call-free direct-frontier switches reachable from entry so
+			// Ghidra's native JumpBasic cannot mis-recover entry switches into bad-instruction
+			// overflows before wave discovery starts, while guaranteeing every override is reached.
+			std::vector<ut64> initial_pending;
+			std::vector<ut64> committed;
+			PcodeFixupPreprocessor::collectDirectFrontierJumpTables(
+				function, core, arch, frontier_seeds, rz_jts, installed_jts, poisoned_jts, initial_pending);
+			frontier_seeds.clear();
+			runWave(initial_pending, committed);
+			for (ut64 va : committed) {
+				for (const Address &tgt : rz_jts[va])
+					frontier_seeds.push_back(tgt.getOffset());
+			}
+
+			for (int wave = 0; wave < 64 && res < 0; ++wave) {
+				std::vector<ut64> pending;
+				if (!frontier_seeds.empty()) {
+					PcodeFixupPreprocessor::collectDirectFrontierJumpTables(
+						function, core, arch, frontier_seeds, rz_jts, installed_jts, poisoned_jts, pending);
+					frontier_seeds.clear();
+				}
+				PcodeFixupPreprocessor::findReachedRizinJumpTables(
+					func, core, arch, rz_jts, installed_jts, poisoned_jts, pending);
+				if (pending.empty())
+					break;
+				arch.clearAnalysis(func);
+				arch.commentdb->clearType(func->getAddress(), Comment::warning | Comment::warningheader);
+				runWave(pending, committed);
+				for (ut64 va : committed) {
+					for (const Address &tgt : rz_jts[va])
+						frontier_seeds.push_back(tgt.getOffset());
 				}
 			}
 			action->clearBreakPoints();
