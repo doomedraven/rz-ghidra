@@ -253,7 +253,7 @@ static void Decompile(RzCore *core, ut64 addr, DecompileMode mode, std::stringst
 			action->setBreakPoint(Action::break_start, "fullloop");
 			action->reset(*func);
 			res = action->perform(*func);
-			for (int wave = 0; wave < 12 && res < 0; ++wave) {
+			for (int wave = 0; wave < 32 && res < 0; ++wave) {
 				std::vector<ut64> pending;
 				PcodeFixupPreprocessor::findReachedRizinJumpTables(
 					func, rz_jts, installed_jts, poisoned_jts, pending);
