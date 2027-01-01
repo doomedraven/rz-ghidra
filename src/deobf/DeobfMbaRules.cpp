@@ -129,6 +129,35 @@ static bool matchNotOfBinOp(Varnode *vn, OpCode opc, Varnode *&a, Varnode *&b) {
 	return matchNot(vn, inner) && matchBinOp(inner, opc, a, b);
 }
 
+/**
+ * \brief Match -z expressed as CPUI_INT_2COMP(z) or CPUI_INT_MULT(z, -1)
+ *        (Ghidra's RuleSub2Add canonicalizes a - b into a + b * -1 during mainloop).
+ */
+static bool matchNegated(Varnode *vn, Varnode *&inner) {
+	if (!vn || !vn->isWritten() || vn->getSize() <= 0 || vn->getSize() > 8) {
+		return false;
+	}
+	PcodeOp *def = vn->getDef();
+	if (def->code() == CPUI_INT_2COMP) {
+		inner = def->getIn(0);
+		return inner->getSize() == vn->getSize();
+	}
+	if (def->code() == CPUI_INT_MULT) {
+		uintb neg1 = calc_mask(vn->getSize());
+		Varnode *m0 = def->getIn(0);
+		Varnode *m1 = def->getIn(1);
+		if (m1->isConstant() && (m1->getOffset() & neg1) == neg1) {
+			inner = m0;
+			return inner->getSize() == vn->getSize();
+		}
+		if (m0->isConstant() && (m0->getOffset() & neg1) == neg1) {
+			inner = m1;
+			return inner->getSize() == vn->getSize();
+		}
+	}
+	return false;
+}
+
 static Varnode *safeCloneInput(Funcdata &data, Varnode *vn) {
 	if (!vn) {
 		return nullptr;
@@ -231,16 +260,17 @@ public:
 			/* ~(-x) + 1 -> x ; ~x + 1 -> -x */
 			Varnode *nx = nullptr;
 			if (q->isConstant() && q->getOffset() == 1 && matchNot(p, nx)) {
-				if (nx->isWritten() && nx->getDef()->code() == CPUI_INT_2COMP) {
-					return rewriteCopy(data, op, nx->getDef()->getIn(0));
+				Varnode *neg_x = nullptr;
+				if (matchNegated(nx, neg_x)) {
+					return rewriteCopy(data, op, neg_x);
 				}
 				return rewriteUnary(data, op, CPUI_INT_2COMP, nx);
 			}
 
 			/* -(~x) + (-1) -> x */
+			Varnode *p_neg = nullptr;
 			if (q->isConstant() && (q->getOffset() & all_ones) == all_ones &&
-				p->isWritten() && p->getDef()->code() == CPUI_INT_2COMP &&
-				matchNot(p->getDef()->getIn(0), nx)) {
+				matchNegated(p, p_neg) && matchNot(p_neg, nx)) {
 				return rewriteCopy(data, op, nx);
 			}
 
@@ -289,14 +319,15 @@ public:
 				return rewriteBinOp(data, op, CPUI_INT_OR, pos, neg);
 			}
 
-			/* Ghidra often canonicalizes a - b as a + (-b), so match:
+			/* Ghidra canonicalizes a - b as a + (-b) or a + b * -1, so match:
 			 * (x | y) + (-(x & y)) -> x ^ y
 			 * (x | y) + (-(x ^ y)) -> x & y
+			 * (~x | y) + (-(~x))   -> x & y
 			 * (x + y) + (-2*(x & y)) -> x ^ y
 			 * (x ^ y) + (-2*(~x & y)) -> x - y
 			 */
-			if (q->isWritten() && q->getDef()->code() == CPUI_INT_2COMP) {
-				Varnode *neg_in = q->getDef()->getIn(0);
+			Varnode *neg_in = nullptr;
+			if (matchNegated(q, neg_in)) {
 				if (matchBinOp(p, CPUI_INT_OR, oa, ob)) {
 					if (matchBinOp(neg_in, CPUI_INT_AND, aa, ab) && matchSamePair(oa, ob, aa, ab)) {
 						return rewriteBinOp(data, op, CPUI_INT_XOR, oa, ob);
@@ -332,6 +363,11 @@ public:
 					/* (x ^ y) - 2*(y & ~x) -> x - y */
 					return rewriteBinOp(data, op, CPUI_INT_SUB, neg, pos);
 				}
+				/* 2*(x | y) + (-(x ^ y)) -> x + y */
+				if (matchMul2(p, mul_in) && matchBinOp(mul_in, CPUI_INT_OR, oa, ob) &&
+					matchBinOp(neg_in, CPUI_INT_XOR, xa, xb) && matchSamePair(oa, ob, xa, xb)) {
+					return rewriteBinOp(data, op, CPUI_INT_ADD, oa, ob);
+				}
 			}
 
 			/* Ghidra also folds -2*z into MULT(z, -2) */
@@ -355,15 +391,6 @@ public:
 						matchAndNot(z, pos, neg) && matchSamePair(xa, xb, pos, neg)) {
 						return rewriteBinOp(data, op, CPUI_INT_SUB, neg, pos);
 					}
-				}
-			}
-
-			/* 2*(x | y) + (-(x ^ y)) -> x + y */
-			if (matchMul2(p, mul_in) && matchBinOp(mul_in, CPUI_INT_OR, oa, ob) &&
-				q->isWritten() && q->getDef()->code() == CPUI_INT_2COMP) {
-				Varnode *neg_in = q->getDef()->getIn(0);
-				if (matchBinOp(neg_in, CPUI_INT_XOR, xa, xb) && matchSamePair(oa, ob, xa, xb)) {
-					return rewriteBinOp(data, op, CPUI_INT_ADD, oa, ob);
 				}
 			}
 		}

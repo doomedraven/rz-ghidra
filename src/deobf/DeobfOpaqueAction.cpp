@@ -208,6 +208,20 @@ static KnownBits evalKnownBitsLocal(const Varnode *vn, int depth, OpaqueEvalCtx 
 			}
 		}
 		break;
+	case CPUI_PIECE: {
+		const Varnode *hi_vn = def->getIn(0);
+		const Varnode *lo_vn = def->getIn(1);
+		if (hi_vn && lo_vn && hi_vn->getSize() > 0 && lo_vn->getSize() > 0 &&
+			hi_vn->getSize() + lo_vn->getSize() == vn->getSize()) {
+			int lo_bits = lo_vn->getSize() * 8;
+			uintb lo_mask = calc_mask(lo_vn->getSize());
+			KnownBits hi = evalKnownBitsLocal(hi_vn, depth + 1, ctx);
+			KnownBits lo = evalKnownBitsLocal(lo_vn, depth + 1, ctx);
+			res.zeros = ((hi.zeros << lo_bits) | (lo.zeros & lo_mask)) & full;
+			res.ones = ((hi.ones << lo_bits) | (lo.ones & lo_mask)) & full;
+		}
+		break;
+	}
 	case CPUI_INT_NEGATE: {
 		KnownBits a = evalKnownBitsLocal(def->getIn(0), depth + 1, ctx);
 		res = { a.ones & full, a.zeros & full };

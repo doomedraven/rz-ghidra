@@ -56,7 +56,83 @@ bool evalExprWithState(
 	const StateEnv &env,
 	int depth,
 	uintb &out,
-	const Funcdata *ro_data = nullptr)
+	const Funcdata *ro_data = nullptr);
+
+/**
+ * \brief Prove that a CPUI_MULTIEQUAL (possibly across nested loop-header phis)
+ *        is strictly loop-invariant with a single constant value \p out.
+ *
+ * Performs a bounded BFS through MULTIEQUAL/COPY/CAST inputs; all non-cyclic
+ * inputs must evaluate to the exact same constant \p out.
+ */
+bool evalConstLoopPhi(const Varnode *root, const Funcdata &ro_data, int depth, uintb &out)
+{
+	if (!root || depth > kMaxExprDepth || !root->isWritten() || root->getSize() <= 0 || root->getSize() > 8)
+		return false;
+	const PcodeOp *rdef = root->getDef();
+	if (!rdef || rdef->code() != CPUI_MULTIEQUAL)
+		return false;
+
+	std::unordered_set<const Varnode *> phis;
+	std::vector<const Varnode *> work;
+	work.push_back(root);
+	phis.insert(root);
+
+	bool have_const = false;
+	uintb const_val = 0;
+	StateEnv empty;
+
+	for (size_t wi = 0; wi < work.size(); ++wi) {
+		if (work.size() > 16)
+			return false;
+		const Varnode *cur = work[wi];
+		const PcodeOp *def = cur->getDef();
+		for (int4 i = 0; i < def->numInput(); ++i) {
+			const Varnode *in = def->getIn(i);
+			// Unwrap COPY/CAST chain to check for back-edge or nested MULTIEQUAL.
+			for (int hop = 0; hop < 4 && in && in->isWritten(); ++hop) {
+				const OpCode opc = in->getDef()->code();
+				if (opc == CPUI_COPY || opc == CPUI_CAST) {
+					in = in->getDef()->getIn(0);
+					continue;
+				}
+				break;
+			}
+			if (!in)
+				return false;
+			if (phis.count(in))
+				continue;
+			if (in->isWritten() && in->getDef() && in->getDef()->code() == CPUI_MULTIEQUAL) {
+				if (in->getSize() != root->getSize())
+					return false;
+				phis.insert(in);
+				work.push_back(in);
+				continue;
+			}
+			uintb val = 0;
+			if (!evalExprWithState(in, empty, depth + 1, val, &ro_data))
+				return false;
+			val &= maskForSize(root->getSize());
+			if (!have_const) {
+				const_val = val;
+				have_const = true;
+			} else if (val != const_val) {
+				return false;
+			}
+		}
+	}
+	if (!have_const)
+		return false;
+	out = const_val;
+	return true;
+}
+
+bool evalExprWithState(
+	const Varnode *vn,
+	const StateEnv &env,
+	int depth,
+	uintb &out,
+	const Funcdata *ro_data)
 {
 	if (!vn || depth > kMaxExprDepth)
 		return false;
@@ -123,6 +199,18 @@ bool evalExprWithState(
 		out = (a >> (trunc_bytes * 8)) & out_mask;
 		return true;
 	}
+	case CPUI_PIECE: {
+		const int4 hi_sz = def->getIn(0)->getSize();
+		const int4 lo_sz = def->getIn(1)->getSize();
+		if (hi_sz <= 0 || lo_sz <= 0 || hi_sz + lo_sz != out_sz || out_sz > 8)
+			return false;
+		uintb hi = 0, lo = 0;
+		if (!evalExprWithState(def->getIn(0), env, depth + 1, hi, ro_data) ||
+			!evalExprWithState(def->getIn(1), env, depth + 1, lo, ro_data))
+			return false;
+		out = ((hi << (lo_sz * 8)) | (lo & maskForSize(lo_sz))) & out_mask;
+		return true;
+	}
 	case CPUI_BOOL_NEGATE: {
 		uintb a = 0;
 		if (!evalExprWithState(def->getIn(0), env, depth + 1, a, ro_data))
@@ -167,6 +255,10 @@ bool evalExprWithState(
 		out = (base + scaled) & out_mask;
 		return true;
 	}
+	case CPUI_MULTIEQUAL:
+		if (!ro_data)
+			return false;
+		return evalConstLoopPhi(vn, *ro_data, depth + 1, out);
 	case CPUI_LOAD: {
 		if (!ro_data || def->numInput() < 2 || !def->getIn(0)->isConstant())
 			return false;
@@ -1098,7 +1190,7 @@ bool isBoolProducer(const Varnode *vn)
 	if (!vn || vn->getSize() != 1 || vn->isFree())
 		return false;
 	if (!vn->isWritten()) {
-		const Datatype *dt = vn->getHighTypeReadOnly();
+		const Datatype *dt = vn->getType();
 		return dt && dt->getMetatype() == TYPE_BOOL;
 	}
 	const PcodeOp *def = vn->getDef();
@@ -1200,6 +1292,9 @@ bool findSingleSelectorRec(
 
 	const OpCode opc = def->code();
 	if (opc == CPUI_MULTIEQUAL) {
+		uintb inv_c = 0;
+		if (evalConstLoopPhi(vn, data, depth + 1, inv_c))
+			return true;
 		uintb c0 = 0, c1 = 0;
 		if (!extractTwoConstPhi(vn, data, c0, c1))
 			return false;
@@ -1228,6 +1323,7 @@ bool findSingleSelectorRec(
 		return findSingleSelectorRec(def->getIn(1), data, depth + 1, nodes, visited, sel);
 	}
 	case CPUI_PTRSUB:
+	case CPUI_PIECE:
 		return findSingleSelectorRec(def->getIn(0), data, depth + 1, nodes, visited, sel) &&
 			findSingleSelectorRec(def->getIn(1), data, depth + 1, nodes, visited, sel);
 	case CPUI_PTRADD:
@@ -1300,10 +1396,14 @@ int4 ActionDeobfIndirectBranch::apply(Funcdata &data)
 	if (total_rewrites >= max_rewrites || data.isJumptableRecoveryOn())
 		return 0;
 
+	// Note: Funcdata::beginOp(CPUI_BRANCHIND) is unsupported by PcodeOpBank and
+	// always returns an empty range; collect BRANCHIND ops via JumpTable list.
 	std::vector<PcodeOp *> branchinds;
-	for (auto it = data.beginOp(CPUI_BRANCHIND); it != data.endOp(CPUI_BRANCHIND); ++it) {
-		PcodeOp *op = *it;
-		if (op && !op->isDead())
+	branchinds.reserve(static_cast<size_t>(data.numJumpTables()));
+	for (int4 i = 0; i < data.numJumpTables(); ++i) {
+		JumpTable *jt = data.getJumpTable(i);
+		PcodeOp *op = jt ? jt->getIndirectOp() : nullptr;
+		if (op && !op->isDead() && op->code() == CPUI_BRANCHIND)
 			branchinds.push_back(op);
 	}
 

@@ -34,9 +34,15 @@ static bool isExecutableTarget(RzCore *core, ut64 addr)
 	if (addr == UT64_MAX || addr == 0)
 		return false;
 	RzBinObject *bobj = core->bin ? rz_bin_cur_object(core->bin) : nullptr;
-	if (bobj) {
+	if (bobj && bobj->sections && !rz_pvector_empty(bobj->sections)) {
 		RzBinSection *sec = rz_bin_get_section_at(bobj, addr, true);
 		if (!sec || !(sec->perm & RZ_PERM_X))
+			return false;
+		return true;
+	}
+	if (core->io) {
+		RzIOMap *map = core->io->va ? rz_io_map_get(core->io, addr) : rz_io_map_get_paddr(core->io, addr);
+		if (map && !(map->perm & RZ_PERM_X))
 			return false;
 	}
 	return true;
@@ -295,46 +301,47 @@ void PcodeFixupPreprocessor::findReachedRizinJumpTables(Funcdata *func, RzCore *
 		return;
 	std::unordered_set<ut64> queued(pending.begin(), pending.end());
 	// FlowInfo::truncateIndirectJump() rewrites unrecovered CPUI_BRANCHIND ops into
-	// CPUI_CALLIND, CPUI_CALL, or CPUI_RETURN before fullloop begins; scan all four.
-	static const OpCode kOps[] = { CPUI_BRANCHIND, CPUI_CALLIND, CPUI_CALL, CPUI_RETURN };
-	for (OpCode opc : kOps) {
-		for (auto iter = func->beginOp(opc); iter != func->endOp(opc); ++iter) {
-			PcodeOp *op = *iter;
-			if (!op || op->isDead())
-				continue;
-			ut64 va = op->getAddr().getOffset();
-			if (installed.count(va) || poisoned.count(va) || !queued.insert(va).second)
-				continue;
-			if (hasRizinJumpHint(core, va))
-				continue;
-			if (hints.find(va) == hints.end()) {
-				// Lazily inspect analysis blocks at this reached indirect-branch site so
-				// tail-merged / shared blocks outside function->bbs also receive hints.
-				RzList *blks = rz_analysis_get_blocks_in(core->analysis, va);
-				if (blks) {
-					void *it_b;
-					RzListIter *liter;
-					rz_list_foreach(blks, liter, it_b) {
-						RzAnalysisBlock *bb = static_cast<RzAnalysisBlock *>(it_b);
-						ut64 sw_va = UT64_MAX;
-						std::vector<Address> targets;
-						if (extractJumpTableHintFromBlock(bb, core, arch, sw_va, targets) && sw_va == va) {
-							hints.emplace(sw_va, std::move(targets));
-							break;
-						}
+	// CPUI_CALLIND, CPUI_CALL, or CPUI_RETURN before fullloop begins; scan all four
+	// via beginOpAlive() (PcodeOpBank::begin(OpCode) only indexes LOAD/STORE/RETURN/CALLOTHER).
+	for (auto iter = func->beginOpAlive(); iter != func->endOpAlive(); ++iter) {
+		PcodeOp *op = *iter;
+		if (!op || op->isDead())
+			continue;
+		OpCode opc = op->code();
+		if (opc != CPUI_BRANCHIND && opc != CPUI_CALLIND && opc != CPUI_CALL && opc != CPUI_RETURN)
+			continue;
+		ut64 va = op->getAddr().getOffset();
+		if (installed.count(va) || poisoned.count(va) || !queued.insert(va).second)
+			continue;
+		if (hasRizinJumpHint(core, va))
+			continue;
+		if (hints.find(va) == hints.end()) {
+			// Lazily inspect analysis blocks at this reached indirect-branch site so
+			// tail-merged / shared blocks outside function->bbs also receive hints.
+			RzList *blks = rz_analysis_get_blocks_in(core->analysis, va);
+			if (blks) {
+				void *it_b;
+				RzListIter *liter;
+				rz_list_foreach(blks, liter, it_b) {
+					RzAnalysisBlock *bb = static_cast<RzAnalysisBlock *>(it_b);
+					ut64 sw_va = UT64_MAX;
+					std::vector<Address> targets;
+					if (extractJumpTableHintFromBlock(bb, core, arch, sw_va, targets) && sw_va == va) {
+						hints.emplace(sw_va, std::move(targets));
+						break;
 					}
-					rz_list_free(blks);
 				}
+				rz_list_free(blks);
 			}
-			if (hints.find(va) == hints.end())
-				continue;
-			if (opc == CPUI_BRANCHIND) {
-				JumpTable *existing = func->findJumpTable(op);
-				if (existing && !existing->isPartial() && existing->numEntries() >= 2)
-					continue;
-			}
-			pending.push_back(va);
 		}
+		if (hints.find(va) == hints.end())
+			continue;
+		if (opc == CPUI_BRANCHIND) {
+			JumpTable *existing = func->findJumpTable(op);
+			if (existing && !existing->isPartial() && existing->numEntries() >= 2)
+				continue;
+		}
+		pending.push_back(va);
 	}
 }
 
