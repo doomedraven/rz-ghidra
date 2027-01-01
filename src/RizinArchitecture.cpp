@@ -8,6 +8,7 @@
 #include "RizinCommentDatabase.h"
 #include "RizinUtils.h"
 #include "ArchMap.h"
+#include "deobf/DeobfDeflatten.h"
 #include "deobf/DeobfOpaqueAction.h"
 
 #include <funcdata.hh>
@@ -159,6 +160,14 @@ void RizinArchitecture::buildAction(DocumentStorage &store)
 			if(mainloop)
 			{
 				mainloop->addAction(new rz_ghidra_deobf::ActionDeobfOpaque("deobf_opaque"));
+			}
+		}
+		if(root && deobf_opts.deflatten)
+		{
+			auto *fullloop = dynamic_cast<ActionGroup *>(root->getSubAction("fullloop"));
+			if(fullloop)
+			{
+				fullloop->addAction(new rz_ghidra_deobf::ActionDeobfIndirectBranch("deobf_indbranch"));
 			}
 		}
 	}
