@@ -3525,3 +3525,17 @@ EXPECT=<<EOF
 EOF
 RUN
 
+NAME=x87 80-bit float10 core type does not crash
+FILE=malloc://32
+ARGS=-a x86 -b 64
+CMDS=<<EOF
+wx db2fd8c0db3ec3
+af
+pdg ~float10
+EOF
+EXPECT=<<EOF
+    float10 *unaff_RSI;
+    float10 *unaff_RDI;
+EOF
+RUN
+
