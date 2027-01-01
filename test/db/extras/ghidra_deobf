@@ -1112,3 +1112,48 @@ int32_t fcn.00000000(int64_t arg1, int64_t arg2)
 }
 EOF
 RUN
+
+NAME=deobf 2-way indirect branch switch folding (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 4c8d157900000031c085ff0f95c0496304824c01d0ffe0 @ 0x0
+wx b80a000000c3 @ 0x40
+wx b814000000c3 @ 0x50
+wx c0ffffffd0ffffff @ 0x80
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    int32_t in_EDI;
+    
+    // switch table (2 cases) at 0x80
+    switch(in_EDI != 0) {
+    case false:
+        return 10;
+    case true:
+        return 0x14;
+    }
+}
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    int32_t in_EDI;
+    
+    // switch table (2 cases) at 0x80
+    if (in_EDI == 0) {
+        return 10;
+    }
+    return 0x14;
+}
+EOF
+RUN

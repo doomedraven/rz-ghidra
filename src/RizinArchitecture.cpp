@@ -8,6 +8,7 @@
 #include "RizinCommentDatabase.h"
 #include "RizinUtils.h"
 #include "ArchMap.h"
+#include "deobf/DeobfDeflatten.h"
 #include "deobf/DeobfOpaqueAction.h"
 
 #include <funcdata.hh>
@@ -140,15 +141,26 @@ void RizinArchitecture::buildAction(DocumentStorage &store)
 		rz_ghidra_deobf::appendMbaRules(extra_pool_rules);
 	}
 	allacts.universalAction(this);
-	if(deobf_opts.enabled && deobf_opts.opaque)
+	if(deobf_opts.enabled && (deobf_opts.opaque || deobf_opts.deflatten))
 	{
 		Action *universal = allacts.setCurrent("universal");
 		if(universal)
 		{
-			auto *mainloop = dynamic_cast<ActionGroup *>(universal->getSubAction("fullloop:mainloop"));
-			if(mainloop)
+			if(deobf_opts.opaque)
 			{
-				mainloop->addAction(new rz_ghidra_deobf::ActionDeobfOpaque("analysis"));
+				auto *mainloop = dynamic_cast<ActionGroup *>(universal->getSubAction("fullloop:mainloop"));
+				if(mainloop)
+				{
+					mainloop->addAction(new rz_ghidra_deobf::ActionDeobfOpaque("analysis"));
+				}
+			}
+			if(deobf_opts.deflatten)
+			{
+				auto *fullloop = dynamic_cast<ActionGroup *>(universal->getSubAction("fullloop"));
+				if(fullloop)
+				{
+					fullloop->addAction(new rz_ghidra_deobf::ActionDeobfIndirectBranch("analysis"));
+				}
 			}
 		}
 	}
