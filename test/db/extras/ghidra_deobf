@@ -994,10 +994,10 @@ undefined8 fcn.00000000(int64_t arg1)
 {
     int32_t in_EDI;
     
-    if ((in_EDI != 5) && (in_EDI == 5)) {
-        return 0x2a;
+    if ((in_EDI == 5) || (in_EDI != 5)) {
+        return 1;
     }
-    return 1;
+    return 0x2a;
 }
 
 // WARNING: Removing unreachable block (ram,0x0000000a)
@@ -1029,20 +1029,69 @@ undefined8 fcn.00000000(int64_t arg1)
 {
     int32_t in_EDI;
     
-    if ((in_EDI != 5) && (in_EDI == 6)) {
-        return 0x2a;
+    if ((in_EDI == 5) || (in_EDI != 6)) {
+        return 1;
     }
-    return 1;
+    return 0x2a;
 }
 
 undefined8 fcn.00000000(int64_t arg1)
 {
     int32_t in_EDI;
     
-    if ((in_EDI != 5) && (in_EDI == 6)) {
-        return 0x2a;
+    if ((in_EDI == 5) || (in_EDI != 6)) {
+        return 1;
     }
-    return 1;
+    return 0x2a;
+}
+EOF
+RUN
+
+NAME=deobf opaque predicate overlapping back-edge MULTIEQUAL order (x86-32)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=32
+e ghidra.lang=x86:LE:32:default:windows
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 83ec0474057503155d3d897424fc83ec0490909090909075037401ebe80000000083c40c35b060731e8903c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+// WARNING: Instruction at (ram,0x0000001c) overlaps instruction at (ram,0x0000001b)
+// 
+// WARNING: Removing unreachable block (ram,0x0000001b)
+
+void fcn.00000000(void)
+{
+    uint32_t in_EAX;
+    uint32_t *unaff_EBX;
+    undefined uStack00000000;
+    
+    if ((&uStack00000000 != (undefined *)0x4) && (&uStack00000000 == (undefined *)0x4)) {
+        in_EAX = in_EAX + 0x74893d5d & 0xfffffffc;
+    }
+    *unaff_EBX = in_EAX ^ 0x1e7360b0;
+    return;
+}
+
+// WARNING: Instruction at (ram,0x0000001c) overlaps instruction at (ram,0x0000001b)
+// 
+// WARNING: Removing unreachable block (ram,0x0000001b)
+// WARNING: Removing unreachable block (ram,0x00000007)
+
+void fcn.00000000(void)
+{
+    uint32_t in_EAX;
+    uint32_t *unaff_EBX;
+    
+    *unaff_EBX = in_EAX ^ 0x1e7360b0;
+    return;
 }
 EOF
 RUN
