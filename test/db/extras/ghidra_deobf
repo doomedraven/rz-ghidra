@@ -1439,3 +1439,378 @@ int32_t fcn.00000010(int64_t arg1, int64_t arg2, int64_t arg3)
 }
 EOF
 RUN
+
+NAME=deobf jumptable switch hint and toggle (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 83ff02776b488d15f4000000486304b24801d0ffe0 @ 0x0
+wx b80a000000c3 @ 0x40
+wx b814000000c3 @ 0x50
+wx b81e000000c3 @ 0x60
+wx b8ff000000c3 @ 0x70
+wx 40ffffff50ffffff60ffffff @ 0x100
+af @ 0x0
+e ghidra.deobf=false
+pdg @ 0x0
+e ghidra.deobf=true
+e ghidra.deobf.jumptable=false
+pdg @ 0x0
+e ghidra.deobf.jumptable=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    undefined8 uVar1;
+    int64_t in_RSI;
+    uint32_t in_EDI;
+    
+    if (in_EDI < 3) {
+    // WARNING: Could not recover jumptable at 0x00000013. Too many branches
+    // WARNING: Treating indirect jump as call
+    // switch table (3 cases) at 0x100
+        uVar1 = (*(code *)((int64_t)*(int32_t *)(in_RSI * 4 + 0x100) + 0x100))();
+        return uVar1;
+    }
+    return 0xff;
+}
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    undefined8 uVar1;
+    int64_t in_RSI;
+    uint32_t in_EDI;
+    
+    if (in_EDI < 3) {
+    // WARNING: Could not recover jumptable at 0x00000013. Too many branches
+    // WARNING: Treating indirect jump as call
+    // switch table (3 cases) at 0x100
+        uVar1 = (*(code *)((int64_t)*(int32_t *)(in_RSI * 4 + 0x100) + 0x100))();
+        return uVar1;
+    }
+    return 0xff;
+}
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    undefined8 in_RSI;
+    uint32_t in_EDI;
+    
+    if (in_EDI < 3) {
+    // WARNING: Switch is manually overridden
+    // switch table (3 cases) at 0x100
+        switch(in_RSI) {
+        case 0:
+            return 10;
+        case 1:
+            return 0x14;
+        case 2:
+            return 0x1e;
+        }
+    }
+    return 0xff;
+}
+EOF
+RUN
+
+NAME=deobf jumptable 2-target bb jump/fail forwarding (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 488d0539000000488d154200000085ff480f45c2ffe0 @ 0x0
+wx b80a000000c3 @ 0x40
+wx b814000000c3 @ 0x50
+af+ fcn_cmov 0x0
+afb+ 0x0 0x0 0x16 0x40 0x50
+afb+ 0x0 0x40 0x6
+afb+ 0x0 0x50 0x6
+e ghidra.deobf=true
+e ghidra.deobf.jumptable=false
+pdg @ 0x0
+e ghidra.deobf.jumptable=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+void fcn_cmov(int32_t param_1)
+{
+    code *UNRECOVERED_JUMPTABLE;
+    
+    UNRECOVERED_JUMPTABLE = (code *)0x40;
+    if (param_1 != 0) {
+        UNRECOVERED_JUMPTABLE = (code *)0x50;
+    }
+    // WARNING: Could not recover jumptable at 0x00000014. Too many branches
+    // WARNING: Treating indirect jump as call
+    (*UNRECOVERED_JUMPTABLE)();
+    return;
+}
+
+undefined8 fcn_cmov(int32_t param_1)
+{
+    undefined8 uVar1;
+    
+    uVar1 = 0x40;
+    if (param_1 != 0) {
+        uVar1 = 0x50;
+    }
+    // WARNING: Switch is manually overridden
+    switch(uVar1) {
+    case 0x40:
+        return 10;
+    case 0x50:
+        return 0x14;
+    }
+}
+EOF
+RUN
+
+NAME=deobf jumptable multi-wave discovery (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 83ff02776b488d15f4000000486304b24801d0ffe0 @ 0x0
+wx 83ff02776b488d15d40000004863048a4801d0ffe0 @ 0x40
+wx b814000000c3 @ 0x60
+wx b81e000000c3 @ 0x68
+wx b8ff000000c3 @ 0x70
+wx b864000000c3 @ 0x80
+wx b8c8000000c3 @ 0x90
+wx b82c010000c3 @ 0xa0
+wx b8ee000000c3 @ 0xb0
+wx 40ffffff60ffffff68ffffff @ 0x100
+wx 60ffffff70ffffff80ffffff @ 0x120
+af @ 0x0
+e ghidra.deobf=false
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    undefined8 uVar1;
+    int64_t in_RSI;
+    uint32_t in_EDI;
+    
+    if (in_EDI < 3) {
+    // WARNING: Could not recover jumptable at 0x00000013. Too many branches
+    // WARNING: Treating indirect jump as call
+    // switch table (3 cases) at 0x100
+        uVar1 = (*(code *)((int64_t)*(int32_t *)(in_RSI * 4 + 0x100) + 0x100))();
+        return uVar1;
+    }
+    return 0xff;
+}
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    undefined8 in_RCX;
+    undefined8 in_RSI;
+    uint32_t in_EDI;
+    
+    if (2 < in_EDI) {
+        return 0xff;
+    }
+    // WARNING: Switch is manually overridden
+    // switch table (3 cases) at 0x100
+    switch(in_RSI) {
+    case 1:
+        return 0x14;
+    case 2:
+        return 0x1e;
+    }
+    if (in_EDI < 3) {
+    // WARNING: Switch is manually overridden
+    // switch table (3 cases) at 0x120
+        switch(in_RCX) {
+        case 0:
+            return 100;
+        case 1:
+            return 200;
+        case 2:
+            return 300;
+        }
+    }
+    return 0xee;
+}
+EOF
+RUN
+
+NAME=deobf jumptable corrupt non-executable target rejected (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+o malloc://0x100 0x300 rw
+omf rw 2
+wx 83ff02776b488d15f4000000486304b24801d0ffe0 @ 0x0
+wx b80a000000c3 @ 0x40
+wx b814000000c3 @ 0x50
+wx b8ff000000c3 @ 0x70
+wx b8ad0b0000c3 @ 0x300
+wx 40ffffff50ffffff00020000 @ 0x100
+af @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    undefined8 uVar1;
+    int64_t in_RSI;
+    uint32_t in_EDI;
+    
+    if (in_EDI < 3) {
+    // WARNING: Could not recover jumptable at 0x00000013. Too many branches
+    // WARNING: Treating indirect jump as call
+    // switch table (3 cases) at 0x100
+        uVar1 = (*(code *)((int64_t)*(int32_t *)(in_RSI * 4 + 0x100) + 0x100))();
+        return uVar1;
+    }
+    return 0xff;
+}
+EOF
+RUN
+
+NAME=deobf jumptable unreached dead switch block safe (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 83ff02776b488d15f4000000486304b24801d0ffe0 @ 0x0
+wx b80a000000c3 @ 0x40
+wx b814000000c3 @ 0x50
+wx b81e000000c3 @ 0x60
+wx b8ff000000c3 @ 0x70
+wx 40ffffff50ffffff60ffffff @ 0x100
+wx ffe0 @ 0xc0
+wx b877000000c3 @ 0x80
+wx b888000000c3 @ 0x90
+af @ 0x0
+afb+ 0x0 0xc0 2 0x80 0x90
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    undefined8 in_RSI;
+    uint32_t in_EDI;
+    
+    if (in_EDI < 3) {
+    // WARNING: Switch is manually overridden
+    // switch table (3 cases) at 0x100
+        switch(in_RSI) {
+        case 0:
+            return 10;
+        case 1:
+            return 0x14;
+        case 2:
+            return 0x1e;
+        }
+    }
+    return 0xff;
+}
+EOF
+RUN
+
+NAME=deobf jumptable fail-return indirect jump safe (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 58ffe0 @ 0x0
+wx b80a000000c3 @ 0x40
+wx b814000000c3 @ 0x50
+af+ fcn_ret 0x0
+afb+ 0x0 0x0 3 0x40 0x50
+afb+ 0x0 0x40 6
+afb+ 0x0 0x50 6
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+undefined8 fcn_ret(void)
+{
+    undefined8 unaff_retaddr;
+    
+    // WARNING: Treating indirect jump as return
+    return unaff_retaddr;
+}
+EOF
+RUN
+
+NAME=deobf jumptable with cff deflatten pass2 (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx b801010000ba00000000b90404000041b90202000041b803030000eb19669066662e0f1f8400000000008d570785f64489c0410f4fc13d0101000074ed3d02020000740d3d03030000750d29f289c8ebe50fafd689c8ebdeeb26 @ 0x0
+wx 83fa02776b488d1574000000486304b24801d0ffe0 @ 0x80
+wx b80a000000c3 @ 0xc0
+wx b814000000c3 @ 0xd0
+wx b81e000000c3 @ 0xe0
+wx b8ff000000c3 @ 0xf0
+wx c0ffffffd0ffffffe0ffffff @ 0x100
+af @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+// WARNING: Removing unreachable block (ram,0x00000036)
+// WARNING: Removing unreachable block (ram,0x0000003d)
+// WARNING: Removing unreachable block (ram,0x00000044)
+
+undefined8 fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t uVar1;
+    undefined8 in_RSI;
+    int32_t in_EDI;
+    
+    arg2._0_4_ = (int32_t)in_RSI;
+    if ((int32_t)arg2 < 1) {
+        uVar1 = (in_EDI + 7) - (int32_t)arg2;
+    } else {
+        uVar1 = (in_EDI + 7) * (int32_t)arg2;
+    }
+    if (uVar1 < 3) {
+    // WARNING: Switch is manually overridden
+    // switch table (3 cases) at 0x100
+        switch(in_RSI) {
+        case 0:
+            return 10;
+        case 1:
+            return 0x14;
+        case 2:
+            return 0x1e;
+        }
+    }
+    return 0xff;
+}
+EOF
+RUN
