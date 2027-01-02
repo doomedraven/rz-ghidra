@@ -140,24 +140,24 @@ void RizinArchitecture::buildAction(DocumentStorage &store)
 		rz_ghidra_deobf::appendMbaRules(extra_pool_rules);
 	}
 	allacts.universalAction(this);
+	if(deobf_opts.enabled && deobf_opts.opaque)
+	{
+		Action *universal = allacts.setCurrent("universal");
+		if(universal)
+		{
+			auto *mainloop = dynamic_cast<ActionGroup *>(universal->getSubAction("fullloop:mainloop"));
+			if(mainloop)
+			{
+				mainloop->addAction(new rz_ghidra_deobf::ActionDeobfOpaque("analysis"));
+			}
+		}
+	}
 	allacts.resetDefaults();
 	if(rawptr)
 	{
 		allacts.cloneGroup("decompile", "decompile-deuglified");
 		allacts.removeFromGroup("decompile-deuglified", "fixateglobals"); // this action (ActionMapGlobals) will create these ugly uRam0x12345s
 		allacts.setCurrent("decompile-deuglified");
-	}
-	if(deobf_opts.enabled && deobf_opts.opaque)
-	{
-		Action *root = allacts.getCurrent();
-		if(root)
-		{
-			auto *mainloop = dynamic_cast<ActionGroup *>(root->getSubAction("fullloop:mainloop"));
-			if(mainloop)
-			{
-				mainloop->addAction(new rz_ghidra_deobf::ActionDeobfOpaque("deobf_opaque"));
-			}
-		}
 	}
 }
 
