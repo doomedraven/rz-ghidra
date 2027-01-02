@@ -1,0 +1,67 @@
+From: rz-ghidra
+Subject: [PATCH] Decompiler: preserve CPUI_MULTIEQUAL block-start ordering on in-place rewrites
+
+ActionStackPtrFlow::analyzeExtraPop() and ActionMultiCse::apply() convert
+CPUI_MULTIEQUAL ops into CPUI_INT_ADD / CPUI_COPY in-place without moving
+the rewritten op past remaining CPUI_MULTIEQUAL ops (unlike
+RuleMultiCollapse::applyOp()). When Funcdata::branchRemoveInternal() then
+removes an edge into that block, its loop stops at the first non-MULTIEQUAL
+op, leaving subsequent CPUI_MULTIEQUAL ops with stale input counts and
+causing either LowlevelError("Splicing block with MULTIEQUAL") in
+Funcdata::spliceBlockBasic() or an out-of-bounds BlockBasic::getIn()
+dereference in Merge::trimOpInput().
+
+Reinsert converted CPUI_MULTIEQUAL ops after remaining CPUI_MULTIEQUAL ops
+via opUninsert()+opInsertBegin(), and scan past non-MULTIEQUAL ops in
+Funcdata::branchRemoveInternal() (matching Funcdata::blockRemoveInternal()).
+
+diff --git a/coreaction.cc b/coreaction.cc
+index 11111111..22222222 100644
+--- a/coreaction.cc
++++ b/coreaction.cc
+@@ -308,12 +308,18 @@ void ActionStackPtrFlow::analyzeExtraPop(Funcdata &data,AddrSpace *stackspace,in
+ 	}
+       }
+     }
++    bool needsreinsert = (op->code() == CPUI_MULTIEQUAL);
+     vector<Varnode *> paramlist;
+     paramlist.push_back(invn);
+     int4 sz = invn->getSize();
+     paramlist.push_back(data.newConstant(sz,soln&calc_mask(sz)));
+     data.opSetOpcode(op,CPUI_INT_ADD);
+     data.opSetAllInput(op,paramlist);
++    if (needsreinsert && op->getParent() != (BlockBasic *)0) {
++      BlockBasic *bl = op->getParent();
++      data.opUninsert(op);
++      data.opInsertBegin(op,bl);
++    }
+   }
+   return;
+ }
+@@ -942,7 +948,13 @@ int4 ActionMultiCse::apply(Funcdata &data)
+       plist.push_back(op2->getOut());
+       data.opSetOpcode(op,CPUI_COPY);
+       data.opSetAllInput(op,plist);
++      if (op->getParent() != (BlockBasic *)0) {
++	BlockBasic *bl = op->getParent();
++	data.opUninsert(op);
++	data.opInsertBegin(op,bl);
++      }
+       count += 1;
++      break;
+     }
+   }
+ 
+diff --git a/funcdata_block.cc b/funcdata_block.cc
+index 11111111..22222222 100644
+--- a/funcdata_block.cc
++++ b/funcdata_block.cc
+@@ -226,7 +226,7 @@ void Funcdata::branchRemoveInternal(BlockBasic *bb,int4 num)
+   bblocks.removeEdge(bb,bbout); // Sever (one) connection between bb and bbout
+   for(iter=bbout->beginOp();iter!=bbout->endOp();++iter) {
+     op = *iter;
+-    if (op->code() != CPUI_MULTIEQUAL) break;
++    if (op->code() != CPUI_MULTIEQUAL) continue;
+     opRemoveInput(op,blocknum);
+     opZeroMulti(op);
+   }

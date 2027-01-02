@@ -8,3 +8,4 @@
 0006-parsercontext-protected-getbasestate.patch
 0007-slghscan-stoull-windows.patch
 0008-architecture-check-interrupt.patch
+0009-preserve-multiequal-block-order.patch
