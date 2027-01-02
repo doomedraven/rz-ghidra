@@ -17,6 +17,7 @@ struct DeobfOptions {
 	bool opaque = true;
 	bool deflatten = true;
 	bool z3 = false;
+	bool jumptable = true;
 };
 
 /**
