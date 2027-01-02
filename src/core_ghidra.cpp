@@ -162,6 +162,7 @@ static ConfigBool cfg_var_deobf_mba       ("deobf.mba",    true,     "Enable alg
 static ConfigBool cfg_var_deobf_opaque    ("deobf.opaque", true,     "Enable opaque predicate branch pruning when ghidra.deobf=true");
 static ConfigBool cfg_var_deobf_deflatten ("deobf.deflatten", true,  "Enable control-flow flattening (CFF) recovery when ghidra.deobf=true");
 static ConfigBool cfg_var_deobf_z3        ("deobf.z3",        false, "Enable optional Z3 equivalence-verified MBA synthesis when ghidra.deobf=true");
+static ConfigBool cfg_var_deobf_jumptable ("deobf.jumptable", true,  "Forward Rizin jump-table hints to Ghidra when ghidra.deobf=true");
 
 class DecompilerLock
 {
@@ -250,6 +251,7 @@ static void Decompile(RzCore *core, ut64 addr, DecompileMode mode, std::stringst
 	deobf_opts.opaque = cfg_var_deobf_opaque.Get(core->config);
 	deobf_opts.deflatten = cfg_var_deobf_deflatten.Get(core->config);
 	deobf_opts.z3 = cfg_var_deobf_z3.Get(core->config);
+	deobf_opts.jumptable = cfg_var_deobf_jumptable.Get(core->config);
 	arch.setDeobfOptions(deobf_opts);
 	arch.init(store);
 	Funcdata *func = arch.symboltab->getGlobalScope()->findFunction(Address(arch.getDefaultCodeSpace(), function->addr));
@@ -265,121 +267,149 @@ static void Decompile(RzCore *core, ut64 addr, DecompileMode mode, std::stringst
 		PcodeFixupPreprocessor::fixupSharedReturnJumpToRelocs(function, func, core, arch);
 
 	RizinJumpTableHints rz_jts;
+	ut64 entry_jt_va = UT64_MAX;
 	if (deobf_opts.enabled) {
 		PcodeFixupPreprocessor::applyRizinCfgHints(function, func, core, arch);
-		PcodeFixupPreprocessor::collectRizinJumpTableHints(function, core, arch, rz_jts);
+		if (deobf_opts.jumptable) {
+			PcodeFixupPreprocessor::collectRizinJumpTableHints(function, func, core, arch, rz_jts);
+			entry_jt_va = PcodeFixupPreprocessor::findEntryBlockJumpTable(function, func, core, arch, rz_jts);
+		}
 	}
 
 	arch.getCore()->sleepBegin();
 	auto action = arch.allacts.getCurrent();
-	int res;
+	int res = 0;
 #ifndef DEBUG_EXCEPTIONS
 	try
 	{
 #endif
-		std::unordered_set<ut64> installed_jts;
-		if (deobf_opts.enabled) {
-			std::unordered_set<ut64> poisoned_jts;
-			action->setBreakPoint(Action::break_start, "fullloop");
+		struct ActionBreakPointGuard {
+			Action *act;
+			explicit ActionBreakPointGuard(Action *a) : act(a) {}
+			~ActionBreakPointGuard() {
+				if (act)
+					act->clearBreakPoints();
+			}
+		};
 
-			auto runWave = [&](const std::vector<ut64> &batch, bool allow_bulk_fallback) {
-				for (ut64 va : batch) {
-					PcodeFixupPreprocessor::installRizinJumpTableOverride(func, arch, va, rz_jts[va]);
-					installed_jts.insert(va);
+		std::unordered_set<ut64> installed_jts;
+		std::unordered_set<ut64> poisoned_jts;
+		if (deobf_opts.enabled && deobf_opts.jumptable) {
+			constexpr int kMaxJumpTableWaves = 16;
+			constexpr int kMaxJumpTableRestarts = 32;
+			std::unordered_set<ut64> checked_non_jt_vas;
+			int restarts_used = 0;
+
+			auto resetForRestart = [&]() {
+				arch.clearAnalysis(func);
+				arch.clearWarnings();
+			};
+
+			auto tryBatch = [&](const std::vector<ut64> &batch, size_t lo, size_t hi, bool &accepted_any) -> bool {
+				++restarts_used;
+				resetForRestart();
+				for (size_t idx = lo; idx < hi; ++idx) {
+					ut64 va = batch[idx];
+					auto jtit = rz_jts.find(va);
+					if (jtit != rz_jts.end()) {
+						PcodeFixupPreprocessor::installRizinJumpTableOverride(func, arch, va, jtit->second);
+						installed_jts.insert(va);
+					}
 				}
-				bool wave_ok = true;
+				bool ok = true;
 				try {
 					action->reset(*func);
 					res = action->perform(*func);
 				} catch (const LowlevelError &) {
-					wave_ok = false;
+					ok = false;
 				}
-				if (wave_ok) {
-					PcodeFixupPreprocessor::pruneUnreachedJumpTableOverrides(func, installed_jts);
-					return;
+				if (ok) {
+					PcodeFixupPreprocessor::pruneUnreachedJumpTableOverrides(func, installed_jts, poisoned_jts);
+					for (size_t idx = lo; idx < hi; ++idx) {
+						if (installed_jts.count(batch[idx])) {
+							accepted_any = true;
+							break;
+						}
+					}
+					return true;
 				}
-				arch.clearAnalysis(func);
-				arch.commentdb->clearType(func->getAddress(), Comment::warning | Comment::warningheader);
-				for (ut64 va : batch) {
+				resetForRestart();
+				for (size_t idx = lo; idx < hi; ++idx) {
+					ut64 va = batch[idx];
 					PcodeFixupPreprocessor::removeRizinJumpTableOverride(func, arch, va);
 					installed_jts.erase(va);
 				}
-				if (allow_bulk_fallback && !rz_jts.empty()) {
-					// If native JumpBasic failed inside ActionStart on an obfuscated indirect
-					// branch behind a conditional jump, pre-seed all collected function hints
-					// and immediately prune any unreached overrides before fullloop starts.
-					std::vector<ut64> bulk;
-					bulk.reserve(rz_jts.size());
-					for (const auto &kv : rz_jts) {
-						if (!installed_jts.count(kv.first) && !poisoned_jts.count(kv.first)) {
-							PcodeFixupPreprocessor::installRizinJumpTableOverride(func, arch, kv.first, kv.second);
-							installed_jts.insert(kv.first);
-							bulk.push_back(kv.first);
-						}
-					}
-					bool bulk_ok = true;
-					try {
-						action->reset(*func);
-						res = action->perform(*func);
-					} catch (const LowlevelError &) {
-						bulk_ok = false;
-					}
-					if (bulk_ok) {
-						PcodeFixupPreprocessor::pruneUnreachedJumpTableOverrides(func, installed_jts);
-						return;
-					}
-					arch.clearAnalysis(func);
-					arch.commentdb->clearType(func->getAddress(), Comment::warning | Comment::warningheader);
-					for (ut64 va : bulk) {
-						PcodeFixupPreprocessor::removeRizinJumpTableOverride(func, arch, va);
-						installed_jts.erase(va);
-					}
-				}
-				if (batch.size() == 1) {
-					poisoned_jts.insert(batch[0]);
-				} else if (batch.size() > 1) {
-					for (ut64 va : batch) {
-						PcodeFixupPreprocessor::installRizinJumpTableOverride(func, arch, va, rz_jts[va]);
-						bool ok_one = true;
-						try {
-							action->reset(*func);
-							res = action->perform(*func);
-						} catch (const LowlevelError &) {
-							ok_one = false;
-						}
-						arch.clearAnalysis(func);
-						arch.commentdb->clearType(func->getAddress(), Comment::warning | Comment::warningheader);
-						if (ok_one) {
-							installed_jts.insert(va);
-						} else {
-							PcodeFixupPreprocessor::removeRizinJumpTableOverride(func, arch, va);
-							poisoned_jts.insert(va);
-						}
-					}
-				}
-				action->reset(*func);
-				res = action->perform(*func);
-				PcodeFixupPreprocessor::pruneUnreachedJumpTableOverrides(func, installed_jts);
+				return false;
 			};
 
-			// Wave 0: pre-seed linear entry switch (allowing non-noreturn calls), falling back
-			// to bulk function hints if native JumpBasic overflows inside ActionStart.
-			std::vector<ut64> initial_pending;
-			PcodeFixupPreprocessor::collectEntryLinearJumpTables(
-				function, core, arch, rz_jts, initial_pending);
-			runWave(initial_pending, true);
+			auto bisectBatch = [&](auto &&self, const std::vector<ut64> &batch, size_t lo, size_t hi,
+				bool &func_at_valid_state, bool &accepted_any) -> void {
+				if (lo >= hi || restarts_used >= kMaxJumpTableRestarts)
+					return;
+				if (tryBatch(batch, lo, hi, accepted_any)) {
+					func_at_valid_state = true;
+					return;
+				}
+				func_at_valid_state = false;
+				const size_t n = hi - lo;
+				if (n == 1) {
+					poisoned_jts.insert(batch[lo]);
+					return;
+				}
+				const size_t mid = lo + n / 2;
+				self(self, batch, lo, mid, func_at_valid_state, accepted_any);
+				self(self, batch, mid, hi, func_at_valid_state, accepted_any);
+			};
 
-			for (int wave = 0; wave < 64 && res < 0; ++wave) {
+			ActionBreakPointGuard jt_bp_guard(action);
+			action->setBreakPoint(Action::break_start, "fullloop");
+
+			// Wave 0: run native ActionStart with ZERO speculative jump-table overrides.
+			try {
+				action->reset(*func);
+				res = action->perform(*func);
+			} catch (const LowlevelError &wave0_err) {
+				// Only if native ActionStart fails before reaching fullloop, retry with
+				// the strictly single entry-block indirect jump override if present.
+				if (entry_jt_va == UT64_MAX || rz_jts.find(entry_jt_va) == rz_jts.end() ||
+					poisoned_jts.count(entry_jt_va)) {
+					throw;
+				}
+				resetForRestart();
+				++restarts_used;
+				PcodeFixupPreprocessor::installRizinJumpTableOverride(func, arch, entry_jt_va, rz_jts[entry_jt_va]);
+				installed_jts.insert(entry_jt_va);
+				try {
+					action->reset(*func);
+					res = action->perform(*func);
+				} catch (const LowlevelError &) {
+					resetForRestart();
+					PcodeFixupPreprocessor::removeRizinJumpTableOverride(func, arch, entry_jt_va);
+					installed_jts.erase(entry_jt_va);
+					poisoned_jts.insert(entry_jt_va);
+					throw wave0_err;
+				}
+				PcodeFixupPreprocessor::pruneUnreachedJumpTableOverrides(func, installed_jts, poisoned_jts);
+			}
+
+			for (int wave = 0; wave < kMaxJumpTableWaves && res < 0 && restarts_used < kMaxJumpTableRestarts; ++wave) {
 				std::vector<ut64> pending;
 				PcodeFixupPreprocessor::findReachedRizinJumpTables(
-					func, core, arch, rz_jts, installed_jts, poisoned_jts, pending);
+					func, arch, rz_jts, installed_jts, poisoned_jts, checked_non_jt_vas, pending);
 				if (pending.empty())
 					break;
-				arch.clearAnalysis(func);
-				arch.commentdb->clearType(func->getAddress(), Comment::warning | Comment::warningheader);
-				runWave(pending, false);
+				bool func_at_valid_state = false;
+				bool accepted_any = false;
+				bisectBatch(bisectBatch, pending, 0, pending.size(), func_at_valid_state, accepted_any);
+				if (!func_at_valid_state) {
+					action->reset(*func);
+					res = action->perform(*func);
+					PcodeFixupPreprocessor::pruneUnreachedJumpTableOverrides(func, installed_jts, poisoned_jts);
+				}
+				if (!accepted_any)
+					break;
 			}
-			PcodeFixupPreprocessor::pruneUnreachedJumpTableOverrides(func, installed_jts);
+			PcodeFixupPreprocessor::pruneUnreachedJumpTableOverrides(func, installed_jts, poisoned_jts);
 			action->clearBreakPoints();
 			if (res < 0)
 				res = action->perform(*func);
@@ -391,22 +421,32 @@ static void Decompile(RzCore *core, ut64 addr, DecompileMode mode, std::stringst
 			rz_ghidra_deobf::DeflattenPlan plan = rz_ghidra_deobf::analyzeDeflattenPlan(*func);
 			if (!plan.empty()) {
 				arch.clearAnalysis(func);
-				// Re-install Rizin overrides that ActionDeobfIndirectBranch may have folded away.
-				for (ut64 va : installed_jts) {
-					auto jtit = rz_jts.find(va);
-					if (jtit != rz_jts.end())
-						PcodeFixupPreprocessor::installRizinJumpTableOverride(func, arch, va, jtit->second);
+				arch.clearWarnings();
+				if (deobf_opts.jumptable) {
+					for (ut64 va : installed_jts) {
+						if (poisoned_jts.count(va))
+							continue;
+						auto jtit = rz_jts.find(va);
+						if (jtit != rz_jts.end())
+							PcodeFixupPreprocessor::installRizinJumpTableOverride(func, arch, va, jtit->second);
+					}
 				}
 				action->reset(*func);
+				ActionBreakPointGuard bp_guard(action);
 				action->setBreakPoint(Action::break_start, "fullloop");
 				for (int attempt = 0; attempt < 4; ++attempt) {
 					res = action->perform(*func);
 					if (res >= 0)
 						break;
-					PcodeFixupPreprocessor::pruneUnreachedJumpTableOverrides(func, installed_jts);
-					rz_ghidra_deobf::applyDeflattenPlan(*func, plan);
+					if (deobf_opts.jumptable)
+						PcodeFixupPreprocessor::pruneUnreachedJumpTableOverrides(func, installed_jts, poisoned_jts);
+					if (!rz_ghidra_deobf::applyDeflattenPlan(*func, plan)) {
+						// Fail-closed: stop intercepting restarts and complete normal decompilation.
+						action->clearBreakPoints();
+						res = action->perform(*func);
+						break;
+					}
 				}
-				PcodeFixupPreprocessor::pruneUnreachedJumpTableOverrides(func, installed_jts);
 				action->clearBreakPoints();
 				if (res < 0)
 					res = action->perform(*func);

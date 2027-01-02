@@ -8,7 +8,7 @@
 #include "RizinCommentDatabase.h"
 #include "RizinUtils.h"
 #include "ArchMap.h"
-#include "deobf/DeobfDeflatten.h"
+#include "deobf/DeobfIndirectBranch.h"
 #include "deobf/DeobfOpaqueAction.h"
 #include "deobf/DeobfZ3Mba.h"
 
@@ -149,48 +149,47 @@ void RizinArchitecture::postSpecFile()
 void RizinArchitecture::buildAction(DocumentStorage &store)
 {
 	parseExtraRules(store);	// Look for any additional rules
+	if(deobf_opts.enabled && deobf_opts.mba)
+	{
+		rz_ghidra_deobf::appendMbaRules(extra_pool_rules);
+	}
 	allacts.universalAction(this);
+	if(deobf_opts.enabled && (deobf_opts.opaque || deobf_opts.deflatten || deobf_opts.z3))
+	{
+		Action *universal = allacts.setCurrent("universal");
+		if(universal)
+		{
+			if(deobf_opts.opaque || deobf_opts.z3)
+			{
+				auto *mainloop = dynamic_cast<ActionGroup *>(universal->getSubAction("fullloop:mainloop"));
+				if(mainloop)
+				{
+					if(deobf_opts.opaque)
+					{
+						mainloop->addAction(new rz_ghidra_deobf::ActionDeobfOpaque("analysis"));
+					}
+					if(deobf_opts.z3)
+					{
+						mainloop->addAction(new rz_ghidra_deobf::ActionDeobfZ3Mba("analysis"));
+					}
+				}
+			}
+			if(deobf_opts.deflatten)
+			{
+				auto *fullloop = dynamic_cast<ActionGroup *>(universal->getSubAction("fullloop"));
+				if(fullloop)
+				{
+					fullloop->addAction(new rz_ghidra_deobf::ActionDeobfIndirectBranch("analysis"));
+				}
+			}
+		}
+	}
 	allacts.resetDefaults();
 	if(rawptr)
 	{
 		allacts.cloneGroup("decompile", "decompile-deuglified");
 		allacts.removeFromGroup("decompile-deuglified", "fixateglobals"); // this action (ActionMapGlobals) will create these ugly uRam0x12345s
 		allacts.setCurrent("decompile-deuglified");
-	}
-	if(deobf_opts.enabled)
-	{
-		Action *root = allacts.getCurrent();
-		if(root && deobf_opts.mba)
-		{
-			auto *pool1 = dynamic_cast<ActionPool *>(root->getSubAction("fullloop:mainloop:stackstall:oppool1"));
-			rz_ghidra_deobf::registerMbaRules(pool1);
-			auto *pool2 = dynamic_cast<ActionPool *>(root->getSubAction("fullloop:mainloop:oppool2"));
-			rz_ghidra_deobf::registerMbaRules(pool2);
-		}
-		if(root && deobf_opts.opaque)
-		{
-			auto *mainloop = dynamic_cast<ActionGroup *>(root->getSubAction("fullloop:mainloop"));
-			if(mainloop)
-			{
-				mainloop->addAction(new rz_ghidra_deobf::ActionDeobfOpaque("deobf_opaque"));
-			}
-		}
-		if(root && deobf_opts.deflatten)
-		{
-			auto *fullloop = dynamic_cast<ActionGroup *>(root->getSubAction("fullloop"));
-			if(fullloop)
-			{
-				fullloop->addAction(new rz_ghidra_deobf::ActionDeobfIndirectBranch("deobf_indbranch"));
-			}
-		}
-		if(root && deobf_opts.z3)
-		{
-			auto *mainloop = dynamic_cast<ActionGroup *>(root->getSubAction("fullloop:mainloop"));
-			if(mainloop)
-			{
-				mainloop->addAction(new rz_ghidra_deobf::ActionDeobfZ3Mba("deobf_z3"));
-			}
-		}
 	}
 }
 

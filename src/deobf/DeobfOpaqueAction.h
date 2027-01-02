@@ -11,8 +11,9 @@ namespace rz_ghidra_deobf {
 
 /**
  * \brief Ghidra Action that proves constant CPUI_CBRANCH opaque predicates via
- * NZMask disjointness, algebraic identities, and a sound mod-4 residue lattice,
- * removing dead branches via Funcdata::removeBranch().
+ * sound KnownBits, signed/unsigned bounds, relational identities, and a sound
+ * mod-8 / overflow-checked mod-3 residue lattice, removing dead branches via
+ * Funcdata::removeBranch().
  */
 class ActionDeobfOpaque : public ghidra::Action {
 	ghidra::int4 max_rewrites;

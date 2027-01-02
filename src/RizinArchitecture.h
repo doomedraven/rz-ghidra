@@ -42,6 +42,7 @@ class RizinArchitecture : public ghidra::SleighArchitecture
 		ghidra::Address registerAddressFromRizinReg(const char *regname);
 
 		void addWarning(const std::string &warning)	{ warnings.push_back(warning); }
+		void clearWarnings() { warnings.clear(); }
 		const std::vector<std::string> getWarnings() const { return warnings; }
 		ghidra::ContextDatabase *getContextDatabase();
 

@@ -18,17 +18,18 @@ class PcodeFixupPreprocessor
 	public:
 		static void fixupSharedReturnJumpToRelocs(RzAnalysisFunction *function, ghidra::Funcdata *func, RzCore *core, RizinArchitecture &arch);
 		static void applyRizinCfgHints(RzAnalysisFunction *function, ghidra::Funcdata *func, RzCore *core, RizinArchitecture &arch);
-		static void collectRizinJumpTableHints(RzAnalysisFunction *function, RzCore *core, RizinArchitecture &arch, RizinJumpTableHints &out);
-		static void collectEntryLinearJumpTables(RzAnalysisFunction *function, RzCore *core, RizinArchitecture &arch,
-			RizinJumpTableHints &hints, std::vector<ut64> &pending);
-		static void findReachedRizinJumpTables(ghidra::Funcdata *func, RzCore *core, RizinArchitecture &arch,
+		static void collectRizinJumpTableHints(RzAnalysisFunction *function, ghidra::Funcdata *func, RzCore *core, RizinArchitecture &arch, RizinJumpTableHints &out);
+		static ut64 findEntryBlockJumpTable(RzAnalysisFunction *function, ghidra::Funcdata *func, RzCore *core, RizinArchitecture &arch, const RizinJumpTableHints &hints);
+		static void findReachedRizinJumpTables(ghidra::Funcdata *func, RizinArchitecture &arch,
 			RizinJumpTableHints &hints,
 			const std::unordered_set<ut64> &installed, const std::unordered_set<ut64> &poisoned,
+			std::unordered_set<ut64> &checked_non_jt_vas,
 			std::vector<ut64> &pending);
 		static void installRizinJumpTableOverride(ghidra::Funcdata *func, RizinArchitecture &arch, ut64 sw_va,
 			const std::vector<ghidra::Address> &targets);
 		static void removeRizinJumpTableOverride(ghidra::Funcdata *func, RizinArchitecture &arch, ut64 sw_va);
-		static void pruneUnreachedJumpTableOverrides(ghidra::Funcdata *func, std::unordered_set<ut64> &installed);
+		static void pruneUnreachedJumpTableOverrides(ghidra::Funcdata *func,
+			std::unordered_set<ut64> &installed, std::unordered_set<ut64> &poisoned);
 };
 
 #endif

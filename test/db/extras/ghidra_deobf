@@ -100,6 +100,397 @@ uint32_t fcn.00000000(int64_t arg1, int64_t arg2)
 EOF
 RUN
 
+NAME=deobf mba sub or-and xor (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 4089f809f04089fa21f229d0c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return (in_EDI | in_ESI) - (in_EDI & in_ESI);
+}
+
+uint32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return in_EDI ^ in_ESI;
+}
+EOF
+RUN
+
+NAME=deobf mba sub xor-2andnot (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 4089f831f04089faf7d221f2d1e229d0c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return (in_EDI ^ in_ESI) + (~in_EDI & in_ESI) * -2;
+}
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    int32_t in_ESI;
+    int32_t in_EDI;
+    
+    return in_EDI - in_ESI;
+}
+EOF
+RUN
+
+NAME=deobf mba add not-neg plus1 (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 4089f8f7d8f7d083c001c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1)
+{
+    int32_t in_EDI;
+    
+    return ~-in_EDI + 1;
+}
+
+undefined4 fcn.00000000(int64_t arg1)
+{
+    undefined4 in_EDI;
+    
+    return in_EDI;
+}
+EOF
+RUN
+
+NAME=deobf mba sub neg-not minus1 (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 4089f8f7d0f7d883e801c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1)
+{
+    uint32_t in_EDI;
+    
+    return -1 - ~in_EDI;
+}
+
+undefined4 fcn.00000000(int64_t arg1)
+{
+    undefined4 in_EDI;
+    
+    return in_EDI;
+}
+EOF
+RUN
+
+NAME=deobf mba 3-term reassociated add (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 4089f831f001d04089f921f1d1e101c8c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2, int64_t arg3)
+{
+    int32_t in_EDX;
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return (in_EDI ^ in_ESI) + in_EDX + (in_EDI & in_ESI) * 2;
+}
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2, int64_t arg3)
+{
+    int32_t in_EDX;
+    int32_t in_ESI;
+    int32_t in_EDI;
+    
+    return in_EDX + in_EDI + in_ESI;
+}
+EOF
+RUN
+
+NAME=deobf mba 8-bit add (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 4088f84030f04088fa4020f200d200d00fb6c0c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+char fcn.00000000(uint8_t param_1, uint8_t param_2)
+{
+    return (param_1 ^ param_2) + (param_1 & param_2) * '\x02';
+}
+
+char fcn.00000000(char param_1, char param_2)
+{
+    return param_1 + param_2;
+}
+EOF
+RUN
+
+NAME=deobf mba 16-bit add (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 6689f86631f06689fa6621f26601d26601d00fb7c0c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int16_t fcn.00000000(uint16_t param_1, uint16_t param_2)
+{
+    return (param_1 ^ param_2) + (param_1 & param_2) * 2;
+}
+
+int16_t fcn.00000000(int16_t param_1, int16_t param_2)
+{
+    return param_1 + param_2;
+}
+EOF
+RUN
+
+NAME=deobf mba 64-bit add (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 4889f84831f04889fa4821f248d1e24801d0c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int64_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint64_t in_RSI;
+    uint64_t in_RDI;
+    
+    return (in_RDI ^ in_RSI) + (in_RDI & in_RSI) * 2;
+}
+
+int64_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    int64_t in_RSI;
+    int64_t in_RDI;
+    
+    return in_RDI + in_RSI;
+}
+EOF
+RUN
+
+NAME=deobf mba duplicate subexpr cse (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 4089f8f7d009f04089faf7d229d0c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return (~in_EDI | in_ESI) - ~in_EDI;
+}
+
+uint32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return in_EDI & in_ESI;
+}
+EOF
+RUN
+
+NAME=deobf mba andnot both orientations (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 4089f8f7d04089f2f7d221d001f8c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return (~in_EDI & ~in_ESI) + in_EDI;
+}
+
+uint32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return ~in_ESI | in_EDI;
+}
+EOF
+RUN
+
+NAME=deobf cfg hint indirect jump (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 4889f8ffe0 @ 0x0
+wx 8d4607c3 @ 0x10
+ahc 0x10 @ 0x3
+af @ 0x0
+e ghidra.deobf=false
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+void fcn.00000000(int64_t arg1)
+{
+    code *UNRECOVERED_JUMPTABLE;
+    
+    // WARNING: Could not recover jumptable at 0x00000003. Too many branches
+    // WARNING: Treating indirect jump as call
+    (*UNRECOVERED_JUMPTABLE)();
+    return;
+}
+
+// WARNING: Switch with 1 destination removed at 0x00000003
+
+int32_t fcn.00000000(int64_t arg1)
+{
+    int32_t in_ESI;
+    undefined8 in_RDI;
+    
+    // WARNING: Switch is manually overridden
+    return in_ESI + 7;
+}
+EOF
+RUN
+
+NAME=deobf cfg hint ret ignored safely (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 8d4701c3 @ 0x0
+ahc 0x10 @ 0x3
+af @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1)
+{
+    int32_t in_EDI;
+    
+    return in_EDI + 1;
+}
+EOF
+RUN
+
 NAME=deobf opaque predicate consecutive parity (x86-64)
 FILE=malloc://0x100
 CMDS=<<EOF
@@ -167,6 +558,376 @@ undefined8 fcn.00000000(int64_t arg1)
 undefined8 fcn.00000000(int64_t arg1)
 {
     return 1;
+}
+EOF
+RUN
+
+NAME=deobf opaque predicate signed bounds (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 81cf0000008085ff7906b801000000c3b802000000c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    arg1._0_4_ = (uint32_t)arg1 | 0x80000000;
+    if ((int32_t)(uint32_t)arg1 < 0) {
+        return 1;
+    }
+    return 2;
+}
+
+// WARNING: Removing unreachable block (ram,0x00000010)
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    return 1;
+}
+EOF
+RUN
+
+NAME=deobf opaque predicate shift2mult known bits (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 8d4701c1e00283c00185c07406b80a000000c3b814000000c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    int32_t in_EDI;
+    
+    if ((in_EDI + 1) * 4 == -1) {
+        return 0x14;
+    }
+    return 10;
+}
+
+// WARNING: Removing unreachable block (ram,0x00000013)
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    return 10;
+}
+EOF
+RUN
+
+NAME=deobf opaque predicate odd square mod4 (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 83cf010fafff83e70383ff017506b803000000c3b804000000c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    arg1._0_4_ = (uint32_t)arg1 | 1;
+    if (((uint32_t)arg1 * (uint32_t)arg1 & 3) == 1) {
+        return 3;
+    }
+    return 4;
+}
+
+// WARNING: Removing unreachable block (ram,0x00000014)
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    return 3;
+}
+EOF
+RUN
+
+NAME=deobf opaque predicate odd square mod8 (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 83cf010fafff83ef0183e7077506b805000000c3b806000000c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    arg1._0_4_ = (uint32_t)arg1 | 1;
+    if (((uint32_t)arg1 * (uint32_t)arg1 - 1 & 7) == 0) {
+        return 5;
+    }
+    return 6;
+}
+
+// WARNING: Removing unreachable block (ram,0x00000014)
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    return 5;
+}
+EOF
+RUN
+
+NAME=deobf opaque predicate bounded triple mod3 (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 400fb6ff8d47010fafc78d4f020fafc131d2b903000000f7f185d27506b807000000c3b808000000c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+undefined8 fcn.00000000(uint8_t param_1)
+{
+    if (((param_1 + 1) * (uint32_t)param_1 * (param_1 + 2)) % 3 == 0) {
+        return 7;
+    }
+    return 8;
+}
+
+// WARNING: Removing unreachable block (ram,0x00000023)
+
+undefined8 fcn.00000000(void)
+{
+    return 7;
+}
+EOF
+RUN
+
+NAME=deobf opaque predicate unbounded triple mod3 preserved (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=true
+wx 8d47010fafc78d4f020fafc131d2b903000000f7f185d27506b807000000c3b808000000c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    int32_t in_EDI;
+    
+    if ((uint32_t)((in_EDI + 1) * in_EDI * (in_EDI + 2)) % 3 == 0) {
+        return 7;
+    }
+    return 8;
+}
+EOF
+RUN
+
+NAME=deobf opaque predicate piece mod8 (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 4088f82c0140f6e788f46683f8017406b809000000c3b80a000000c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+undefined8 fcn.00000000(char param_1, undefined8 param_2, undefined8 param_3)
+{
+    if (CONCAT11((char)((uint64_t)param_3 >> 8), (param_1 + -1) * param_1) == 1) {
+        return 10;
+    }
+    return 9;
+}
+
+// WARNING: Removing unreachable block (ram,0x00000016)
+
+undefined8 fcn.00000000(void)
+{
+    return 9;
+}
+EOF
+RUN
+
+NAME=deobf opaque predicate relational add-const (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 8d470539f87406b80b000000c3b80c000000c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    int32_t in_EDI;
+    
+    if (in_EDI + 5 == in_EDI) {
+        return 0xc;
+    }
+    return 0xb;
+}
+
+// WARNING: Removing unreachable block (ram,0x0000000d)
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    return 0xb;
+}
+EOF
+RUN
+
+NAME=deobf opaque predicate scarry bounded (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 81e7ff00000083c7017006b80d000000c3b80e000000c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    arg1._0_4_ = (uint32_t)arg1 & 0xff;
+    if (SCARRY4((uint32_t)arg1, 1)) {
+        return 0xe;
+    }
+    return 0xd;
+}
+
+// WARNING: Removing unreachable block (ram,0x00000011)
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    return 0xd;
+}
+EOF
+RUN
+
+NAME=deobf opaque predicate switch guard preserved (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 83e70183ff02771889ff488d056f000000ff24f8 @ 0x0
+wx b8ff000000c3 @ 0x20
+wx b80a000000c3 @ 0x30
+wx b814000000c3 @ 0x40
+wx b81e000000c3 @ 0x50
+wx 300000000000000040000000000000005000000000000000 @ 0x80
+af @ 0x0
+e ghidra.deobf=false
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    arg1._0_4_ = (uint32_t)arg1 & 1;
+    switch((uint32_t)arg1) {
+    case 0:
+        return 10;
+    case 1:
+        return 0x14;
+    default:
+        return 0xff;
+    }
+}
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    arg1._0_4_ = (uint32_t)arg1 & 1;
+    switch((uint32_t)arg1) {
+    case 0:
+        return 10;
+    case 1:
+        return 0x14;
+    default:
+        return 0xff;
+    }
+}
+EOF
+RUN
+
+NAME=deobf opaque predicate same-target cbranch safe (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=true
+wx 83cf0485ff740089f8c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int64_t fcn.00000000(int64_t arg1)
+{
+    arg1._0_4_ = (uint32_t)arg1 | 4;
+    arg1 = (int64_t)(uint32_t)arg1;
+    return arg1;
 }
 EOF
 RUN
@@ -271,12 +1032,785 @@ undefined8 fcn.00000000(int64_t arg1)
 {
     int32_t in_EDI;
     
-    // WARNING: Switch is manually overridden
     // switch table (2 cases) at 0x80
     if (in_EDI == 0) {
         return 10;
     }
     return 0x14;
+}
+EOF
+RUN
+
+NAME=deobf control-flow unflattening 2-var xor-split (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx b81111000041b81010000031d2eb004431c03d0101000074103d02020000742a3d030300007433eb408d570785f67f0db83333000041b830300000ebd2b82222000041b820200000ebc50fafd6b84444000041b840400000ebb529f2b84444000041b840400000eba689d0c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t uVar1;
+    int32_t iVar2;
+    int32_t in_ESI;
+    int32_t in_EDI;
+    uint32_t uVar3;
+    
+    uVar1 = 0x1111;
+    uVar3 = 0x1010;
+    iVar2 = 0;
+    while( true ) {
+        while( true ) {
+            while (uVar1 = uVar1 ^ uVar3, uVar1 == 0x101) {
+                iVar2 = in_EDI + 7;
+                if (in_ESI < 1) {
+                    uVar1 = 0x3333;
+                    uVar3 = 0x3030;
+                } else {
+                    uVar1 = 0x2222;
+                    uVar3 = 0x2020;
+                }
+            }
+            if (uVar1 != 0x202) break;
+            iVar2 = iVar2 * in_ESI;
+            uVar1 = 0x4444;
+            uVar3 = 0x4040;
+        }
+        if (uVar1 != 0x303) break;
+        iVar2 = iVar2 - in_ESI;
+        uVar1 = 0x4444;
+        uVar3 = 0x4040;
+    }
+    return iVar2;
+}
+
+// WARNING: Removing unreachable block (ram,0x0000000f)
+// WARNING: Removing unreachable block (ram,0x00000019)
+// WARNING: Removing unreachable block (ram,0x00000020)
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    int32_t in_ESI;
+    int32_t in_EDI;
+    
+    if (in_ESI < 1) {
+        in_ESI = (in_EDI + 7) - in_ESI;
+    } else {
+        in_ESI = (in_EDI + 7) * in_ESI;
+    }
+    return in_ESI;
+}
+EOF
+RUN
+
+NAME=deobf control-flow unflattening preserves global store (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.rawptr=false
+e ghidra.deobf=false
+wx b80101000031d2eb003d0101000074173d0202000074253d0303000074283d040400007432eb358d570785f67f07b803030000ebd4b802020000ebcd0fafd6b804040000eb0929f2b805050000eb00891580000000ebb2678d4201c3678d4202c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    int32_t iVar1;
+    int32_t iVar2;
+    int32_t in_ESI;
+    int32_t in_EDI;
+    
+    iVar1 = 0x101;
+    iVar2 = 0;
+    do {
+        while (iVar1 == 0x101) {
+            iVar2 = in_EDI + 7;
+            if (in_ESI < 1) {
+                iVar1 = 0x303;
+            } else {
+                iVar1 = 0x202;
+            }
+        }
+        if (iVar1 == 0x202) {
+            iVar2 = iVar2 * in_ESI;
+            iVar1 = 0x404;
+        } else {
+            if (iVar1 != 0x303) {
+                if (iVar1 == 0x404) {
+                    return iVar2 + 1;
+                }
+                return iVar2 + 2;
+            }
+            iVar2 = iVar2 - in_ESI;
+            iVar1 = 0x505;
+        }
+        iRam00000000000000d5 = iVar2;
+    } while( true );
+}
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    int32_t iVar1;
+    int32_t iVar2;
+    int32_t in_ESI;
+    int32_t in_EDI;
+    
+    iVar1 = 0x101;
+    iVar2 = 0;
+    do {
+        while (iVar1 == 0x101) {
+            iVar2 = in_EDI + 7;
+            if (in_ESI < 1) {
+                iVar1 = 0x303;
+            } else {
+                iVar1 = 0x202;
+            }
+        }
+        if (iVar1 == 0x202) {
+            iVar2 = iVar2 * in_ESI;
+            iVar1 = 0x404;
+        } else {
+            if (iVar1 != 0x303) {
+                if (iVar1 == 0x404) {
+                    return iVar2 + 1;
+                }
+                return iVar2 + 2;
+            }
+            iVar2 = iVar2 - in_ESI;
+            iVar1 = 0x505;
+        }
+        iRam00000000000000d5 = iVar2;
+    } while( true );
+}
+EOF
+RUN
+
+NAME=deobf control-flow unflattening preserves collector register move (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx b80101000031d2eb003d0101000074173d0202000074253d03030000742c3d040400007437eb3a8d570785f67f07b803030000ebd4b802020000ebcd4189d2440fafd6b804040000eb0d4189d24129f2b805050000eb004489d2ebad678d4201c3678d4202c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    int32_t iVar1;
+    int32_t in_ESI;
+    int32_t in_EDI;
+    int32_t iVar2;
+    
+    iVar1 = 0x101;
+    iVar2 = 0;
+    while( true ) {
+        while( true ) {
+            while (iVar1 == 0x101) {
+                iVar2 = in_EDI + 7;
+                if (in_ESI < 1) {
+                    iVar1 = 0x303;
+                } else {
+                    iVar1 = 0x202;
+                }
+            }
+            if (iVar1 != 0x202) break;
+            iVar2 = iVar2 * in_ESI;
+            iVar1 = 0x404;
+        }
+        if (iVar1 != 0x303) break;
+        iVar2 = iVar2 - in_ESI;
+        iVar1 = 0x505;
+    }
+    if (iVar1 == 0x404) {
+        return iVar2 + 1;
+    }
+    return iVar2 + 2;
+}
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    int32_t iVar1;
+    int32_t in_ESI;
+    int32_t in_EDI;
+    int32_t iVar2;
+    
+    iVar1 = 0x101;
+    iVar2 = 0;
+    while( true ) {
+        while( true ) {
+            while (iVar1 == 0x101) {
+                iVar2 = in_EDI + 7;
+                if (in_ESI < 1) {
+                    iVar1 = 0x303;
+                } else {
+                    iVar1 = 0x202;
+                }
+            }
+            if (iVar1 != 0x202) break;
+            iVar2 = iVar2 * in_ESI;
+            iVar1 = 0x404;
+        }
+        if (iVar1 != 0x303) break;
+        iVar2 = iVar2 - in_ESI;
+        iVar1 = 0x505;
+    }
+    if (iVar1 == 0x404) {
+        return iVar2 + 1;
+    }
+    return iVar2 + 2;
+}
+EOF
+RUN
+
+NAME=deobf control-flow unflattening preserves live-out mutated state (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx b81111000041b81010000031d2eb004431c03d0101000074103d02020000742a3d030300007433eb408d570785f67f0db83333000041b830300000ebd2b82222000041b820200000ebc50fafd6b84444000041b840400000ebb529f2b84444000041b840400000eba601d0c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t uVar1;
+    int32_t iVar2;
+    int32_t in_ESI;
+    int32_t in_EDI;
+    uint32_t uVar3;
+    
+    uVar1 = 0x1111;
+    uVar3 = 0x1010;
+    iVar2 = 0;
+    while( true ) {
+        while( true ) {
+            while (uVar1 = uVar1 ^ uVar3, uVar1 == 0x101) {
+                iVar2 = in_EDI + 7;
+                if (in_ESI < 1) {
+                    uVar1 = 0x3333;
+                    uVar3 = 0x3030;
+                } else {
+                    uVar1 = 0x2222;
+                    uVar3 = 0x2020;
+                }
+            }
+            if (uVar1 != 0x202) break;
+            iVar2 = iVar2 * in_ESI;
+            uVar1 = 0x4444;
+            uVar3 = 0x4040;
+        }
+        if (uVar1 != 0x303) break;
+        iVar2 = iVar2 - in_ESI;
+        uVar1 = 0x4444;
+        uVar3 = 0x4040;
+    }
+    return uVar1 + iVar2;
+}
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t uVar1;
+    int32_t iVar2;
+    int32_t in_ESI;
+    int32_t in_EDI;
+    uint32_t uVar3;
+    
+    uVar1 = 0x1111;
+    uVar3 = 0x1010;
+    iVar2 = 0;
+    while( true ) {
+        while( true ) {
+            while (uVar1 = uVar1 ^ uVar3, uVar1 == 0x101) {
+                iVar2 = in_EDI + 7;
+                if (in_ESI < 1) {
+                    uVar1 = 0x3333;
+                    uVar3 = 0x3030;
+                } else {
+                    uVar1 = 0x2222;
+                    uVar3 = 0x2020;
+                }
+            }
+            if (uVar1 != 0x202) break;
+            iVar2 = iVar2 * in_ESI;
+            uVar1 = 0x4444;
+            uVar3 = 0x4040;
+        }
+        if (uVar1 != 0x303) break;
+        iVar2 = iVar2 - in_ESI;
+        uVar1 = 0x4444;
+        uVar3 = 0x4040;
+    }
+    return uVar1 + iVar2;
+}
+EOF
+RUN
+
+NAME=deobf control-flow unflattening entry target with newfront (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 83c70185f67f07b803030000eb07b802020000eb003d0101000074e43d0202000074093d03030000740ceb1483ee01b801010000ebdf8d5705b804040000ebd589d0c3 @ 0x10
+af @ 0x10
+pdg @ 0x10
+e ghidra.deobf=true
+pdg @ 0x10
+EOF
+EXPECT=<<EOF
+
+uint64_t fcn.00000010(int64_t arg1, int64_t arg2, int64_t arg3)
+{
+    int32_t iVar1;
+    int32_t iVar2;
+    
+    do {
+        iVar2 = (int32_t)arg1;
+        arg1 = (int64_t)(iVar2 + 1);
+        if ((int32_t)arg2 < 1) {
+            iVar1 = 0x303;
+        } else {
+            iVar1 = 0x202;
+        }
+        while (iVar1 != 0x101) {
+            if (iVar1 == 0x202) {
+                arg2 = (int64_t)((int32_t)arg2 - 1);
+                iVar1 = 0x101;
+            } else {
+                if (iVar1 != 0x303) {
+                    return arg3 & 0xffffffff;
+                }
+                arg3 = (int64_t)(iVar2 + 6);
+                iVar1 = 0x404;
+            }
+        }
+    } while( true );
+}
+
+// WARNING: Removing unreachable block (ram,0x00000025)
+// WARNING: Removing unreachable block (ram,0x0000002c)
+// WARNING: Removing unreachable block (ram,0x00000033)
+
+int32_t fcn.00000010(int64_t arg1, int64_t arg2, int64_t arg3)
+{
+    int32_t iVar1;
+    
+    while( true ) {
+        iVar1 = (int32_t)arg1;
+        arg1 = (int64_t)(iVar1 + 1);
+        if ((int32_t)arg2 < 1) break;
+        arg2 = (int64_t)((int32_t)arg2 - 1);
+    }
+    return iVar1 + 6;
+}
+EOF
+RUN
+
+NAME=deobf jumptable switch hint and toggle (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 83ff02776b488d15f4000000486304b24801d0ffe0 @ 0x0
+wx b80a000000c3 @ 0x40
+wx b814000000c3 @ 0x50
+wx b81e000000c3 @ 0x60
+wx b8ff000000c3 @ 0x70
+wx 40ffffff50ffffff60ffffff @ 0x100
+af @ 0x0
+e ghidra.deobf=false
+pdg @ 0x0
+e ghidra.deobf=true
+e ghidra.deobf.jumptable=false
+pdg @ 0x0
+e ghidra.deobf.jumptable=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    undefined8 uVar1;
+    int64_t in_RSI;
+    uint32_t in_EDI;
+    
+    if (in_EDI < 3) {
+    // WARNING: Could not recover jumptable at 0x00000013. Too many branches
+    // WARNING: Treating indirect jump as call
+    // switch table (3 cases) at 0x100
+        uVar1 = (*(code *)((int64_t)*(int32_t *)(in_RSI * 4 + 0x100) + 0x100))();
+        return uVar1;
+    }
+    return 0xff;
+}
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    undefined8 uVar1;
+    int64_t in_RSI;
+    uint32_t in_EDI;
+    
+    if (in_EDI < 3) {
+    // WARNING: Could not recover jumptable at 0x00000013. Too many branches
+    // WARNING: Treating indirect jump as call
+    // switch table (3 cases) at 0x100
+        uVar1 = (*(code *)((int64_t)*(int32_t *)(in_RSI * 4 + 0x100) + 0x100))();
+        return uVar1;
+    }
+    return 0xff;
+}
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    undefined8 in_RSI;
+    uint32_t in_EDI;
+    
+    if (2 < in_EDI) {
+        return 0xff;
+    }
+    // WARNING: Switch is manually overridden
+    // switch table (3 cases) at 0x100
+    switch(in_RSI) {
+    case 0:
+        return 10;
+    case 1:
+        return 0x14;
+    case 2:
+        return 0x1e;
+    }
+}
+EOF
+RUN
+
+NAME=deobf jumptable 2-target bb jump/fail forwarding (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 488d0539000000488d154200000085ff480f45c2ffe0 @ 0x0
+wx b80a000000c3 @ 0x40
+wx b814000000c3 @ 0x50
+af+ fcn_cmov 0x0
+afb+ 0x0 0x0 0x16 0x40 0x50
+afb+ 0x0 0x40 0x6
+afb+ 0x0 0x50 0x6
+e ghidra.deobf=true
+e ghidra.deobf.jumptable=false
+pdg @ 0x0
+e ghidra.deobf.jumptable=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+void fcn_cmov(int32_t param_1)
+{
+    code *UNRECOVERED_JUMPTABLE;
+    
+    UNRECOVERED_JUMPTABLE = (code *)0x40;
+    if (param_1 != 0) {
+        UNRECOVERED_JUMPTABLE = (code *)0x50;
+    }
+    // WARNING: Jumptable at 0x00000014 did not pass sanity check.
+    // WARNING: Treating indirect jump as call
+    (*UNRECOVERED_JUMPTABLE)();
+    return;
+}
+
+undefined8 fcn_cmov(int32_t param_1)
+{
+    undefined8 uVar1;
+    
+    uVar1 = 0x40;
+    if (param_1 != 0) {
+        uVar1 = 0x50;
+    }
+    // WARNING: Switch is manually overridden
+    switch(uVar1) {
+    case 0x40:
+        return 10;
+    case 0x50:
+        return 0x14;
+    }
+}
+EOF
+RUN
+
+NAME=deobf jumptable multi-wave discovery (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 83ff02776b488d15f4000000486304b24801d0ffe0 @ 0x0
+wx 83ff02776b488d15d40000004863048a4801d0ffe0 @ 0x40
+wx b814000000c3 @ 0x60
+wx b81e000000c3 @ 0x68
+wx b8ff000000c3 @ 0x70
+wx b864000000c3 @ 0x80
+wx b8c8000000c3 @ 0x90
+wx b82c010000c3 @ 0xa0
+wx b8ee000000c3 @ 0xb0
+wx 40ffffff60ffffff68ffffff @ 0x100
+wx 60ffffff70ffffff80ffffff @ 0x120
+af @ 0x0
+e ghidra.deobf=false
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    undefined8 uVar1;
+    int64_t in_RSI;
+    uint32_t in_EDI;
+    
+    if (in_EDI < 3) {
+    // WARNING: Could not recover jumptable at 0x00000013. Too many branches
+    // WARNING: Treating indirect jump as call
+    // switch table (3 cases) at 0x100
+        uVar1 = (*(code *)((int64_t)*(int32_t *)(in_RSI * 4 + 0x100) + 0x100))();
+        return uVar1;
+    }
+    return 0xff;
+}
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    undefined8 in_RCX;
+    undefined8 in_RSI;
+    uint32_t in_EDI;
+    
+    if (2 < in_EDI) {
+        return 0xff;
+    }
+    // WARNING: Switch is manually overridden
+    // switch table (3 cases) at 0x100
+    switch(in_RSI) {
+    case 1:
+        return 0x14;
+    case 2:
+        return 0x1e;
+    }
+    if (2 < in_EDI) {
+        return 0xee;
+    }
+    // WARNING: Switch is manually overridden
+    // switch table (3 cases) at 0x120
+    switch(in_RCX) {
+    case 0:
+        return 100;
+    case 1:
+        return 200;
+    case 2:
+        return 300;
+    }
+}
+EOF
+RUN
+
+NAME=deobf jumptable corrupt non-executable target rejected (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+o malloc://0x100 0x300 rw
+omf rw 2
+wx 83ff02776b488d15f4000000486304b24801d0ffe0 @ 0x0
+wx b80a000000c3 @ 0x40
+wx b814000000c3 @ 0x50
+wx b8ff000000c3 @ 0x70
+wx b8ad0b0000c3 @ 0x300
+wx 40ffffff50ffffff00020000 @ 0x100
+af @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    undefined8 in_RSI;
+    uint32_t in_EDI;
+    
+    if (2 < in_EDI) {
+        return 0xff;
+    }
+    // WARNING: Switch is manually overridden
+    // switch table (2 cases) at 0x100
+    switch(in_RSI) {
+    case 0:
+        return 10;
+    case 1:
+        return 0x14;
+    }
+}
+EOF
+RUN
+
+NAME=deobf jumptable unreached dead switch block safe (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 83ff02776b488d15f4000000486304b24801d0ffe0 @ 0x0
+wx b80a000000c3 @ 0x40
+wx b814000000c3 @ 0x50
+wx b81e000000c3 @ 0x60
+wx b8ff000000c3 @ 0x70
+wx 40ffffff50ffffff60ffffff @ 0x100
+wx ffe0 @ 0xc0
+wx b877000000c3 @ 0x80
+wx b888000000c3 @ 0x90
+af @ 0x0
+afb+ 0x0 0xc0 2 0x80 0x90
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    undefined8 in_RSI;
+    uint32_t in_EDI;
+    
+    if (2 < in_EDI) {
+        return 0xff;
+    }
+    // WARNING: Switch is manually overridden
+    // switch table (3 cases) at 0x100
+    switch(in_RSI) {
+    case 0:
+        return 10;
+    case 1:
+        return 0x14;
+    case 2:
+        return 0x1e;
+    }
+}
+EOF
+RUN
+
+NAME=deobf jumptable fail-return indirect jump safe (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 58ffe0 @ 0x0
+wx b80a000000c3 @ 0x40
+wx b814000000c3 @ 0x50
+af+ fcn_ret 0x0
+afb+ 0x0 0x0 3 0x40 0x50
+afb+ 0x0 0x40 6
+afb+ 0x0 0x50 6
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+undefined8 fcn_ret(void)
+{
+    undefined8 unaff_retaddr;
+    
+    // WARNING: Treating indirect jump as return
+    return unaff_retaddr;
+}
+EOF
+RUN
+
+NAME=deobf jumptable with cff deflatten pass2 (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx b801010000ba00000000b90404000041b90202000041b803030000eb19669066662e0f1f8400000000008d570785f64489c0410f4fc13d0101000074ed3d02020000740d3d03030000750d29f289c8ebe50fafd689c8ebdeeb26 @ 0x0
+wx 83fa02776b488d1574000000486304b24801d0ffe0 @ 0x80
+wx b80a000000c3 @ 0xc0
+wx b814000000c3 @ 0xd0
+wx b81e000000c3 @ 0xe0
+wx b8ff000000c3 @ 0xf0
+wx c0ffffffd0ffffffe0ffffff @ 0x100
+af @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+// WARNING: Removing unreachable block (ram,0x00000036)
+// WARNING: Removing unreachable block (ram,0x0000003d)
+// WARNING: Removing unreachable block (ram,0x00000044)
+
+undefined8 fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t uVar1;
+    undefined8 in_RSI;
+    int32_t in_EDI;
+    
+    arg2._0_4_ = (int32_t)in_RSI;
+    if ((int32_t)arg2 < 1) {
+        uVar1 = (in_EDI + 7) - (int32_t)arg2;
+    } else {
+        uVar1 = (in_EDI + 7) * (int32_t)arg2;
+    }
+    if (2 < uVar1) {
+        return 0xff;
+    }
+    // WARNING: Switch is manually overridden
+    // switch table (3 cases) at 0x100
+    switch(in_RSI) {
+    case 0:
+        return 10;
+    case 1:
+        return 0x14;
+    case 2:
+        return 0x1e;
+    }
 }
 EOF
 RUN

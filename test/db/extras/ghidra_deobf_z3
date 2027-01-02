@@ -1,0 +1,517 @@
+NAME=deobf z3 linear mba 32-bit (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 89f831f06bc00389f921f16bc90601c889fa01d229d089f101c929c883c007c3 @ 0x0
+af @ 0x0
+e ghidra.deobf=true
+e ghidra.deobf.z3=false
+pdg @ 0x0
+e ghidra.deobf.z3=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return (in_EDI ^ in_ESI) * 3 + (in_EDI & in_ESI) * 6 + in_EDI * -2 + in_ESI * -2 + 7;
+}
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    int32_t in_ESI;
+    int32_t in_EDI;
+    
+    return in_EDI + in_ESI + 7;
+}
+EOF
+RUN
+
+NAME=deobf z3 nested mba child fallback (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 89f831f06bc00389f921f16bc90601c88d0c3f29c88d0c3629c86bd21f31d0c3 @ 0x0
+af @ 0x0
+e ghidra.deobf=true
+e ghidra.deobf.z3=false
+pdg @ 0x0
+e ghidra.deobf.z3=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+uint32_t fcn.00000000(int64_t arg1, int64_t arg2, int64_t arg3)
+{
+    int32_t in_EDX;
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return (in_EDI ^ in_ESI) * 3 + (in_EDI & in_ESI) * 6 + in_EDI * -2 + in_ESI * -2 ^ in_EDX * 0x1f;
+}
+
+uint32_t fcn.00000000(int64_t arg1, int64_t arg2, int64_t arg3)
+{
+    int32_t in_EDX;
+    int32_t in_ESI;
+    int32_t in_EDI;
+    
+    return in_EDI + in_ESI ^ in_EDX * 0x1f;
+}
+EOF
+RUN
+
+NAME=deobf z3 bilinear polynomial mba 32-bit (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 89f821f089f909f10fafc189f1f7d121f989faf7d221f20fafca01c8c3 @ 0x0
+af @ 0x0
+e ghidra.deobf=true
+e ghidra.deobf.z3=false
+pdg @ 0x0
+e ghidra.deobf.z3=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return (in_EDI & in_ESI) * (in_EDI | in_ESI) + (~in_ESI & in_EDI) * (~in_EDI & in_ESI);
+}
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    int32_t in_ESI;
+    int32_t in_EDI;
+    
+    return in_EDI * in_ESI;
+}
+EOF
+RUN
+
+NAME=deobf z3 bilinear polynomial mba 64-bit (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 4889f84821f04889f94809f1480fafc14889f148f7d14821f94889fa48f7d24821f2480fafca4801c8c3 @ 0x0
+af @ 0x0
+e ghidra.deobf=true
+e ghidra.deobf.z3=false
+pdg @ 0x0
+e ghidra.deobf.z3=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int64_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint64_t in_RSI;
+    uint64_t in_RDI;
+    
+    return (in_RDI & in_RSI) * (in_RDI | in_RSI) + (~in_RSI & in_RDI) * (~in_RDI & in_RSI);
+}
+
+int64_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    int64_t in_RSI;
+    int64_t in_RDI;
+    
+    return in_RDI * in_RSI;
+}
+EOF
+RUN
+
+NAME=deobf z3 affine negative coefficients (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 89f831f06bc00389f921f16bc90601c86bcf0229c86bce0429c829d083c005c3 @ 0x0
+af @ 0x0
+e ghidra.deobf=true
+e ghidra.deobf.z3=false
+pdg @ 0x0
+e ghidra.deobf.z3=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2, int64_t arg3)
+{
+    int32_t in_EDX;
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return (((in_EDI ^ in_ESI) * 3 + (in_EDI & in_ESI) * 6 + in_EDI * -2 + in_ESI * -4) - in_EDX) + 5;
+}
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2, int64_t arg3)
+{
+    int32_t in_EDX;
+    int32_t in_ESI;
+    int32_t in_EDI;
+    
+    return ((in_EDI - in_ESI) - in_EDX) + 5;
+}
+EOF
+RUN
+
+NAME=deobf z3 linear mba 8-bit (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 4088f84030f0b103f6e14188c04088f84020f0b106f6e14100c04088f800c04128c04088f000c04128c04180c007410fb6c0c3 @ 0x0
+af @ 0x0
+e ghidra.deobf=true
+e ghidra.deobf.z3=false
+pdg @ 0x0
+e ghidra.deobf.z3=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+char fcn.00000000(uint8_t param_1, uint8_t param_2)
+{
+    return (param_1 ^ param_2) * '\x03' + (param_1 & param_2) * '\x06' + param_1 * -2 + param_2 * -2 + '\a';
+}
+
+char fcn.00000000(char param_1, char param_2)
+{
+    return param_1 + param_2 + '\a';
+}
+EOF
+RUN
+
+NAME=deobf z3 linear mba 16-bit (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 6689f86631f0666bc0036689f96621f1666bc9066601c86689f96601c96629c86689f16601c96629c86683c0070fb7c0c3 @ 0x0
+af @ 0x0
+e ghidra.deobf=true
+e ghidra.deobf.z3=false
+pdg @ 0x0
+e ghidra.deobf.z3=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int16_t fcn.00000000(uint16_t param_1, uint16_t param_2)
+{
+    return (param_1 ^ param_2) * 3 + (param_1 & param_2) * 6 + param_1 * -2 + param_2 * -2 + 7;
+}
+
+int16_t fcn.00000000(int16_t param_1, int16_t param_2)
+{
+    return param_1 + param_2 + 7;
+}
+EOF
+RUN
+
+NAME=deobf z3 linear mba 64-bit (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 4889f84831f0486bc0034889f94821f1486bc9064801c8488d0c3f4829c8488d0c364829c84883c007c3 @ 0x0
+af @ 0x0
+e ghidra.deobf=true
+e ghidra.deobf.z3=false
+pdg @ 0x0
+e ghidra.deobf.z3=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int64_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint64_t in_RSI;
+    uint64_t in_RDI;
+    
+    return (in_RDI ^ in_RSI) * 3 + (in_RDI & in_RSI) * 6 + in_RDI * -2 + in_RSI * -2 + 7;
+}
+
+int64_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    int64_t in_RSI;
+    int64_t in_RDI;
+    
+    return in_RDI + in_RSI + 7;
+}
+EOF
+RUN
+
+NAME=deobf z3 4-variable linear mba (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 89f831f06bc0034189f84121f0456bc0064401c0446bc7024429c0446bc6024429c001d029c8c3 @ 0x0
+af @ 0x0
+e ghidra.deobf=true
+e ghidra.deobf.z3=false
+pdg @ 0x0
+e ghidra.deobf.z3=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2, int64_t arg3, int64_t arg4)
+{
+    int32_t in_ECX;
+    int32_t in_EDX;
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return ((in_EDI ^ in_ESI) * 3 + (in_EDI & in_ESI) * 6 + in_EDI * -2 + in_ESI * -2 + in_EDX) - in_ECX;
+}
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2, int64_t arg3, int64_t arg4)
+{
+    int32_t in_ECX;
+    int32_t in_EDX;
+    int32_t in_ESI;
+    int32_t in_EDI;
+    
+    return (in_EDI + in_ESI + in_EDX) - in_ECX;
+}
+EOF
+RUN
+
+NAME=deobf z3 simba neg and basis (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 89f831f001c089f921f16bc90301c889fa01d229d089f101c929c8c3 @ 0x0
+af @ 0x0
+e ghidra.deobf=true
+e ghidra.deobf.z3=false
+pdg @ 0x0
+e ghidra.deobf.z3=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return (in_EDI ^ in_ESI) * 2 + (in_EDI & in_ESI) * 3 + in_EDI * -2 + in_ESI * -2;
+}
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return -(in_EDI & in_ESI);
+}
+EOF
+RUN
+
+NAME=deobf z3 simba and plus const (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 89f809f06bc00389f931f101c929c829f829f083c00bc3 @ 0x0
+af @ 0x0
+e ghidra.deobf=true
+e ghidra.deobf.z3=false
+pdg @ 0x0
+e ghidra.deobf.z3=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return ((((in_EDI | in_ESI) * 3 + (in_EDI ^ in_ESI) * -2) - in_EDI) - in_ESI) + 0xb;
+}
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return (in_EDI & in_ESI) + 0xb;
+}
+EOF
+RUN
+
+NAME=deobf z3 simba not add (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 89f831f06bc00389f921f16bc90601c889fa01d229d089f101c929c8f7d0c3 @ 0x0
+af @ 0x0
+e ghidra.deobf=true
+e ghidra.deobf.z3=false
+pdg @ 0x0
+e ghidra.deobf.z3=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+uint32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return ~((in_EDI ^ in_ESI) * 3 + (in_EDI & in_ESI) * 6 + in_EDI * -2 + in_ESI * -2);
+}
+
+uint32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    int32_t in_ESI;
+    int32_t in_EDI;
+    
+    return ~(in_EDI + in_ESI);
+}
+EOF
+RUN
+
+NAME=deobf z3 or xor const qfbv (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 89f809f06bc00389f931f101c929c889fa21f201d229d0355a5a5a5ac3 @ 0x0
+af @ 0x0
+e ghidra.deobf=true
+e ghidra.deobf.z3=false
+pdg @ 0x0
+e ghidra.deobf.z3=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+uint32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return (in_EDI | in_ESI) * 3 + (in_EDI ^ in_ESI) * -2 + (in_EDI & in_ESI) * -2 ^ 0x5a5a5a5a;
+}
+
+uint32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return (in_EDI | in_ESI) ^ 0x5a5a5a5a;
+}
+EOF
+RUN
+
+NAME=deobf z3 piece split-byte mba (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 6689f966c1e9086689f266c1ea0830d14088f84030f088cc6689f96621f16601c96601c80fb7c0c3 @ 0x0
+af @ 0x0
+e ghidra.deobf=true
+e ghidra.deobf.z3=false
+pdg @ 0x0
+e ghidra.deobf.z3=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int16_t fcn.00000000(uint16_t param_1, uint16_t param_2)
+{
+    return CONCAT11((uint8_t)(param_1 >> 8) ^ (uint8_t)(param_2 >> 8), (uint8_t)param_1 ^ (uint8_t)param_2) +
+           (param_1 & param_2) * 2;
+}
+
+int16_t fcn.00000000(int16_t param_1, int16_t param_2)
+{
+    return param_1 + param_2;
+}
+EOF
+RUN
+
+NAME=deobf z3 non-mba expression preserved (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 89f80fafc631f801f00fafc231d0c3 @ 0x0
+af @ 0x0
+e ghidra.deobf=true
+e ghidra.deobf.z3=false
+pdg @ 0x0
+e ghidra.deobf.z3=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+uint32_t fcn.00000000(int64_t arg1, int64_t arg2, int64_t arg3)
+{
+    uint32_t in_EDX;
+    int32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return ((in_EDI * in_ESI ^ in_EDI) + in_ESI) * in_EDX ^ in_EDX;
+}
+
+uint32_t fcn.00000000(int64_t arg1, int64_t arg2, int64_t arg3)
+{
+    uint32_t in_EDX;
+    int32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return ((in_EDI * in_ESI ^ in_EDI) + in_ESI) * in_EDX ^ in_EDX;
+}
+EOF
+RUN

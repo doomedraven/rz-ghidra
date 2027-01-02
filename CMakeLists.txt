@@ -66,8 +66,12 @@ set(CORE_SOURCE
 		src/deobf/DeobfMbaRules.cpp
 		src/deobf/DeobfOpaqueAction.h
 		src/deobf/DeobfOpaqueAction.cpp
+		src/deobf/DeobfExprEval.h
+		src/deobf/DeobfExprEval.cpp
 		src/deobf/DeobfDeflatten.h
 		src/deobf/DeobfDeflatten.cpp
+		src/deobf/DeobfIndirectBranch.h
+		src/deobf/DeobfIndirectBranch.cpp
 		src/deobf/DeobfZ3Mba.h
 		src/deobf/DeobfZ3Mba.cpp
 		src/rz_ghidra.h
@@ -99,10 +103,23 @@ if(ENABLE_Z3)
 	find_package(Z3 QUIET)
 	if(TARGET z3::libz3)
 		target_link_libraries(core_ghidra z3::libz3)
+	elseif(Z3_FOUND)
+		if(Z3_CXX_INCLUDE_DIRS)
+			target_include_directories(core_ghidra PRIVATE ${Z3_CXX_INCLUDE_DIRS})
+		elseif(Z3_INCLUDE_DIRS)
+			target_include_directories(core_ghidra PRIVATE ${Z3_INCLUDE_DIRS})
+		endif()
+		target_link_libraries(core_ghidra ${Z3_LIBRARIES})
 	else()
 		find_package(PkgConfig REQUIRED)
-		pkg_check_modules(Z3 REQUIRED IMPORTED_TARGET z3)
-		target_link_libraries(core_ghidra PkgConfig::Z3)
+		if(CMAKE_VERSION VERSION_LESS "3.6")
+			pkg_check_modules(PC_Z3 REQUIRED z3)
+			target_include_directories(core_ghidra PRIVATE ${PC_Z3_INCLUDE_DIRS})
+			target_link_libraries(core_ghidra ${PC_Z3_LDFLAGS})
+		else()
+			pkg_check_modules(PC_Z3 REQUIRED IMPORTED_TARGET z3)
+			target_link_libraries(core_ghidra PkgConfig::PC_Z3)
+		endif()
 	endif()
 	target_compile_definitions(core_ghidra PRIVATE RZ_GHIDRA_ENABLE_Z3=1)
 endif()

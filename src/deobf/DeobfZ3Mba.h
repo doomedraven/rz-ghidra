@@ -7,6 +7,9 @@
 #include <action.hh>
 #include <funcdata.hh>
 
+#include <cstdint>
+#include <unordered_map>
+
 namespace rz_ghidra_deobf {
 
 /**
@@ -23,6 +26,7 @@ class ActionDeobfZ3Mba : public ghidra::Action {
 	private:
 		int queries_used = 0;
 		bool warned_unavailable = false;
+		std::unordered_map<const ghidra::PcodeOp *, uint64_t> failed_roots;
 
 	public:
 		explicit ActionDeobfZ3Mba(const std::string &g)
@@ -40,6 +44,7 @@ class ActionDeobfZ3Mba : public ghidra::Action {
 			ghidra::Action::reset(data);
 			queries_used = 0;
 			warned_unavailable = false;
+			failed_roots.clear();
 		}
 
 		ghidra::int4 apply(ghidra::Funcdata &data) override;
