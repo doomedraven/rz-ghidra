@@ -933,3 +933,118 @@ int64_t fcn.00000000(int64_t arg1)
 }
 EOF
 RUN
+
+NAME=deobf opaque predicate complementary jnz/jz pair (x86-32)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=32
+e ghidra.lang=x86:LE:32:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 85c9750674040b07730383c0018903c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+void __regparm3 fcn.00000000(uint32_t param_1, undefined4 param_2, int32_t param_3)
+{
+    uint32_t *unaff_EBX;
+    uint32_t *unaff_EDI;
+    
+    if ((param_3 != 0) || (param_3 == 0)) {
+        param_1 = param_1 + 1;
+    } else {
+        param_1 = param_1 | *unaff_EDI;
+    }
+    *unaff_EBX = param_1;
+    return;
+}
+
+// WARNING: Removing unreachable block (ram,0x00000006)
+
+void __regparm3 fcn.00000000(int32_t param_1)
+{
+    int32_t *unaff_EBX;
+    
+    *unaff_EBX = param_1 + 1;
+    return;
+}
+EOF
+RUN
+
+NAME=deobf opaque predicate dominating complementary cmp (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 83ff05740b83ff057506b82a000000c3b801000000c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    int32_t in_EDI;
+    
+    if ((in_EDI != 5) && (in_EDI == 5)) {
+        return 0x2a;
+    }
+    return 1;
+}
+
+// WARNING: Removing unreachable block (ram,0x0000000a)
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    return 1;
+}
+EOF
+RUN
+
+NAME=deobf opaque predicate dominating satisfiable cmp preserved (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 83ff05740b83ff067506b82a000000c3b801000000c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    int32_t in_EDI;
+    
+    if ((in_EDI != 5) && (in_EDI == 6)) {
+        return 0x2a;
+    }
+    return 1;
+}
+
+undefined8 fcn.00000000(int64_t arg1)
+{
+    int32_t in_EDI;
+    
+    if ((in_EDI != 5) && (in_EDI == 6)) {
+        return 0x2a;
+    }
+    return 1;
+}
+EOF
+RUN
