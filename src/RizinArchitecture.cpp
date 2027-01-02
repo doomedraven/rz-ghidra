@@ -8,7 +8,7 @@
 #include "RizinCommentDatabase.h"
 #include "RizinUtils.h"
 #include "ArchMap.h"
-#include "deobf/DeobfDeflatten.h"
+#include "deobf/DeobfIndirectBranch.h"
 #include "deobf/DeobfOpaqueAction.h"
 
 #include <funcdata.hh>

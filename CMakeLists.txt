@@ -65,8 +65,12 @@ set(CORE_SOURCE
 		src/deobf/DeobfMbaRules.cpp
 		src/deobf/DeobfOpaqueAction.h
 		src/deobf/DeobfOpaqueAction.cpp
+		src/deobf/DeobfExprEval.h
+		src/deobf/DeobfExprEval.cpp
 		src/deobf/DeobfDeflatten.h
 		src/deobf/DeobfDeflatten.cpp
+		src/deobf/DeobfIndirectBranch.h
+		src/deobf/DeobfIndirectBranch.cpp
 		src/rz_ghidra.h
 		src/rz_ghidra_internal.h)
 

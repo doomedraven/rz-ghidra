@@ -247,14 +247,29 @@ static void Decompile(RzCore *core, ut64 addr, DecompileMode mode, std::stringst
 		if (deobf_opts.enabled && deobf_opts.deflatten && res >= 0) {
 			rz_ghidra_deobf::DeflattenPlan plan = rz_ghidra_deobf::analyzeDeflattenPlan(*func);
 			if (!plan.empty()) {
+				struct ActionBreakPointGuard {
+					Action *act;
+					explicit ActionBreakPointGuard(Action *a) : act(a) {}
+					~ActionBreakPointGuard() {
+						if (act)
+							act->clearBreakPoints();
+					}
+				};
 				arch.clearAnalysis(func);
+				arch.clearWarnings();
 				action->reset(*func);
+				ActionBreakPointGuard bp_guard(action);
 				action->setBreakPoint(Action::break_start, "fullloop");
 				for (int attempt = 0; attempt < 4; ++attempt) {
 					res = action->perform(*func);
 					if (res >= 0)
 						break;
-					rz_ghidra_deobf::applyDeflattenPlan(*func, plan);
+					if (!rz_ghidra_deobf::applyDeflattenPlan(*func, plan)) {
+						// Fail-closed: stop intercepting restarts and complete normal decompilation.
+						action->clearBreakPoints();
+						res = action->perform(*func);
+						break;
+					}
 				}
 				action->clearBreakPoints();
 				if (res < 0)
