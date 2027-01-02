@@ -1042,3 +1042,400 @@ undefined8 fcn.00000000(int64_t arg1)
 }
 EOF
 RUN
+
+NAME=deobf control-flow unflattening 2-var xor-split (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx b81111000041b81010000031d2eb004431c03d0101000074103d02020000742a3d030300007433eb408d570785f67f0db83333000041b830300000ebd2b82222000041b820200000ebc50fafd6b84444000041b840400000ebb529f2b84444000041b840400000eba689d0c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t uVar1;
+    int32_t iVar2;
+    int32_t in_ESI;
+    int32_t in_EDI;
+    uint32_t uVar3;
+    
+    uVar1 = 0x1111;
+    uVar3 = 0x1010;
+    iVar2 = 0;
+    while( true ) {
+        while( true ) {
+            while (uVar1 = uVar1 ^ uVar3, uVar1 == 0x101) {
+                iVar2 = in_EDI + 7;
+                if (in_ESI < 1) {
+                    uVar1 = 0x3333;
+                    uVar3 = 0x3030;
+                } else {
+                    uVar1 = 0x2222;
+                    uVar3 = 0x2020;
+                }
+            }
+            if (uVar1 != 0x202) break;
+            iVar2 = iVar2 * in_ESI;
+            uVar1 = 0x4444;
+            uVar3 = 0x4040;
+        }
+        if (uVar1 != 0x303) break;
+        iVar2 = iVar2 - in_ESI;
+        uVar1 = 0x4444;
+        uVar3 = 0x4040;
+    }
+    return iVar2;
+}
+
+// WARNING: Removing unreachable block (ram,0x0000000f)
+// WARNING: Removing unreachable block (ram,0x00000019)
+// WARNING: Removing unreachable block (ram,0x00000020)
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    int32_t in_ESI;
+    int32_t in_EDI;
+    
+    if (in_ESI < 1) {
+        in_ESI = (in_EDI + 7) - in_ESI;
+    } else {
+        in_ESI = (in_EDI + 7) * in_ESI;
+    }
+    return in_ESI;
+}
+EOF
+RUN
+
+NAME=deobf control-flow unflattening preserves global store (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.rawptr=false
+e ghidra.deobf=false
+wx b80101000031d2eb003d0101000074173d0202000074253d0303000074283d040400007432eb358d570785f67f07b803030000ebd4b802020000ebcd0fafd6b804040000eb0929f2b805050000eb00891580000000ebb2678d4201c3678d4202c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    int32_t iVar1;
+    int32_t iVar2;
+    int32_t in_ESI;
+    int32_t in_EDI;
+    
+    iVar1 = 0x101;
+    iVar2 = 0;
+    while( true ) {
+        while( true ) {
+            while (iVar1 == 0x101) {
+                iVar2 = in_EDI + 7;
+                if (in_ESI < 1) {
+                    iVar1 = 0x303;
+                } else {
+                    iVar1 = 0x202;
+                }
+            }
+            if (iVar1 != 0x202) break;
+            iVar2 = iVar2 * in_ESI;
+            iVar1 = 0x404;
+            iRam00000000000000d5 = iVar2;
+        }
+        if (iVar1 != 0x303) break;
+        iVar2 = iVar2 - in_ESI;
+        iVar1 = 0x505;
+        iRam00000000000000d5 = iVar2;
+    }
+    if (iVar1 == 0x404) {
+        return iVar2 + 1;
+    }
+    return iVar2 + 2;
+}
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    int32_t iVar1;
+    int32_t iVar2;
+    int32_t in_ESI;
+    int32_t in_EDI;
+    
+    iVar1 = 0x101;
+    iVar2 = 0;
+    while( true ) {
+        while( true ) {
+            while (iVar1 == 0x101) {
+                iVar2 = in_EDI + 7;
+                if (in_ESI < 1) {
+                    iVar1 = 0x303;
+                } else {
+                    iVar1 = 0x202;
+                }
+            }
+            if (iVar1 != 0x202) break;
+            iVar2 = iVar2 * in_ESI;
+            iVar1 = 0x404;
+            iRam00000000000000d5 = iVar2;
+        }
+        if (iVar1 != 0x303) break;
+        iVar2 = iVar2 - in_ESI;
+        iVar1 = 0x505;
+        iRam00000000000000d5 = iVar2;
+    }
+    if (iVar1 == 0x404) {
+        return iVar2 + 1;
+    }
+    return iVar2 + 2;
+}
+EOF
+RUN
+
+NAME=deobf control-flow unflattening preserves collector register move (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx b80101000031d2eb003d0101000074173d0202000074253d03030000742c3d040400007437eb3a8d570785f67f07b803030000ebd4b802020000ebcd4189d2440fafd6b804040000eb0d4189d24129f2b805050000eb004489d2ebad678d4201c3678d4202c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    int32_t iVar1;
+    int32_t in_ESI;
+    int32_t in_EDI;
+    int32_t iVar2;
+    
+    iVar1 = 0x101;
+    iVar2 = 0;
+    while( true ) {
+        while( true ) {
+            while (iVar1 == 0x101) {
+                iVar2 = in_EDI + 7;
+                if (in_ESI < 1) {
+                    iVar1 = 0x303;
+                } else {
+                    iVar1 = 0x202;
+                }
+            }
+            if (iVar1 != 0x202) break;
+            iVar2 = iVar2 * in_ESI;
+            iVar1 = 0x404;
+        }
+        if (iVar1 != 0x303) break;
+        iVar2 = iVar2 - in_ESI;
+        iVar1 = 0x505;
+    }
+    if (iVar1 == 0x404) {
+        return iVar2 + 1;
+    }
+    return iVar2 + 2;
+}
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    int32_t iVar1;
+    int32_t in_ESI;
+    int32_t in_EDI;
+    int32_t iVar2;
+    
+    iVar1 = 0x101;
+    iVar2 = 0;
+    while( true ) {
+        while( true ) {
+            while (iVar1 == 0x101) {
+                iVar2 = in_EDI + 7;
+                if (in_ESI < 1) {
+                    iVar1 = 0x303;
+                } else {
+                    iVar1 = 0x202;
+                }
+            }
+            if (iVar1 != 0x202) break;
+            iVar2 = iVar2 * in_ESI;
+            iVar1 = 0x404;
+        }
+        if (iVar1 != 0x303) break;
+        iVar2 = iVar2 - in_ESI;
+        iVar1 = 0x505;
+    }
+    if (iVar1 == 0x404) {
+        return iVar2 + 1;
+    }
+    return iVar2 + 2;
+}
+EOF
+RUN
+
+NAME=deobf control-flow unflattening preserves live-out mutated state (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx b81111000041b81010000031d2eb004431c03d0101000074103d02020000742a3d030300007433eb408d570785f67f0db83333000041b830300000ebd2b82222000041b820200000ebc50fafd6b84444000041b840400000ebb529f2b84444000041b840400000eba601d0c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t uVar1;
+    int32_t iVar2;
+    int32_t in_ESI;
+    int32_t in_EDI;
+    uint32_t uVar3;
+    
+    uVar1 = 0x1111;
+    uVar3 = 0x1010;
+    iVar2 = 0;
+    while( true ) {
+        while( true ) {
+            while (uVar1 = uVar1 ^ uVar3, uVar1 == 0x101) {
+                iVar2 = in_EDI + 7;
+                if (in_ESI < 1) {
+                    uVar1 = 0x3333;
+                    uVar3 = 0x3030;
+                } else {
+                    uVar1 = 0x2222;
+                    uVar3 = 0x2020;
+                }
+            }
+            if (uVar1 != 0x202) break;
+            iVar2 = iVar2 * in_ESI;
+            uVar1 = 0x4444;
+            uVar3 = 0x4040;
+        }
+        if (uVar1 != 0x303) break;
+        iVar2 = iVar2 - in_ESI;
+        uVar1 = 0x4444;
+        uVar3 = 0x4040;
+    }
+    return uVar1 + iVar2;
+}
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t uVar1;
+    int32_t iVar2;
+    int32_t in_ESI;
+    int32_t in_EDI;
+    uint32_t uVar3;
+    
+    uVar1 = 0x1111;
+    uVar3 = 0x1010;
+    iVar2 = 0;
+    while( true ) {
+        while( true ) {
+            while (uVar1 = uVar1 ^ uVar3, uVar1 == 0x101) {
+                iVar2 = in_EDI + 7;
+                if (in_ESI < 1) {
+                    uVar1 = 0x3333;
+                    uVar3 = 0x3030;
+                } else {
+                    uVar1 = 0x2222;
+                    uVar3 = 0x2020;
+                }
+            }
+            if (uVar1 != 0x202) break;
+            iVar2 = iVar2 * in_ESI;
+            uVar1 = 0x4444;
+            uVar3 = 0x4040;
+        }
+        if (uVar1 != 0x303) break;
+        iVar2 = iVar2 - in_ESI;
+        uVar1 = 0x4444;
+        uVar3 = 0x4040;
+    }
+    return uVar1 + iVar2;
+}
+EOF
+RUN
+
+NAME=deobf control-flow unflattening entry target with newfront (x86-64)
+FILE=malloc://0x200
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 83c70185f67f07b803030000eb07b802020000eb003d0101000074e43d0202000074093d03030000740ceb1483ee01b801010000ebdf8d5705b804040000ebd589d0c3 @ 0x10
+af @ 0x10
+pdg @ 0x10
+e ghidra.deobf=true
+pdg @ 0x10
+EOF
+EXPECT=<<EOF
+
+uint64_t fcn.00000010(int64_t arg1, int64_t arg2, int64_t arg3)
+{
+    int32_t iVar1;
+    int32_t iVar2;
+    
+    do {
+        iVar2 = (int32_t)arg1;
+        arg1 = (int64_t)(iVar2 + 1);
+        if ((int32_t)arg2 < 1) {
+            iVar1 = 0x303;
+        } else {
+            iVar1 = 0x202;
+        }
+        while (iVar1 != 0x101) {
+            if (iVar1 == 0x202) {
+                arg2 = (int64_t)((int32_t)arg2 - 1);
+                iVar1 = 0x101;
+            } else {
+                if (iVar1 != 0x303) {
+                    return arg3 & 0xffffffff;
+                }
+                arg3 = (int64_t)(iVar2 + 6);
+                iVar1 = 0x404;
+            }
+        }
+    } while( true );
+}
+
+// WARNING: Removing unreachable block (ram,0x00000025)
+// WARNING: Removing unreachable block (ram,0x0000002c)
+// WARNING: Removing unreachable block (ram,0x00000033)
+
+int32_t fcn.00000010(int64_t arg1, int64_t arg2, int64_t arg3)
+{
+    int32_t iVar1;
+    
+    while( true ) {
+        iVar1 = (int32_t)arg1;
+        arg1 = (int64_t)(iVar1 + 1);
+        if ((int32_t)arg2 < 1) break;
+        arg2 = (int64_t)((int32_t)arg2 - 1);
+    }
+    return iVar1 + 6;
+}
+EOF
+RUN

@@ -2,18 +2,22 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
 #include "DeobfDeflatten.h"
+#include "DeobfExprEval.h"
 
 #include <architecture.hh>
 #include <block.hh>
 #include <database.hh>
+#include <fspec.hh>
 #include <jumptable.hh>
-#include <loadimage.hh>
 #include <op.hh>
+#include <translate.hh>
 #include <varnode.hh>
 
 #include <cstdint>
+#include <map>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 using namespace ghidra;
 
@@ -21,389 +25,50 @@ namespace rz_ghidra_deobf {
 
 namespace {
 
-constexpr int kMaxExprDepth = 12;
 constexpr int kMaxDispatchSteps = 64;
 constexpr int kMaxCollectorDepth = 3;
-constexpr int kMaxStateVars = 2;
 constexpr int4 kMaxDispatcherInEdges = 512;
 
-struct StateEnv {
-	const Varnode *vns[kMaxStateVars] = { nullptr, nullptr };
-	uintb vals[kMaxStateVars] = { 0, 0 };
-	int count = 0;
-};
-
-uintb maskForSize(int4 size)
+bool rangesOverlap(const Address &a_addr, int4 a_sz, const Address &b_addr, int4 b_sz)
 {
-	if (size <= 0 || size >= 8)
-		return ~static_cast<uintb>(0);
-	return calc_mask(size);
+	if (a_sz <= 0 || b_sz <= 0 || a_addr.isInvalid() || b_addr.isInvalid())
+		return false;
+	if (a_addr.getSpace() != b_addr.getSpace())
+		return false;
+	const uintb a_off = a_addr.getOffset();
+	const uintb b_off = b_addr.getOffset();
+	const uintb a_span = static_cast<uintb>(a_sz - 1);
+	const uintb b_span = static_cast<uintb>(b_sz - 1);
+	const uintb max_u = ~static_cast<uintb>(0);
+	const uintb a_end = (a_off > max_u - a_span) ? max_u : (a_off + a_span);
+	const uintb b_end = (b_off > max_u - b_span) ? max_u : (b_off + b_span);
+	return a_off <= b_end && b_off <= a_end;
 }
 
-intb signExtend(uintb val, int4 size)
-{
-	if (size <= 0 || size >= 8)
-		return static_cast<intb>(val);
-	uintb signbit = static_cast<uintb>(1) << (size * 8 - 1);
-	val &= maskForSize(size);
-	if (val & signbit)
-		val |= ~maskForSize(size);
-	return static_cast<intb>(val);
-}
-
-bool evalExprWithState(
-	const Varnode *vn,
-	const StateEnv &env,
-	int depth,
-	uintb &out,
-	const Funcdata *ro_data = nullptr);
-
-/**
- * \brief Prove that a CPUI_MULTIEQUAL (possibly across nested loop-header phis)
- *        is strictly loop-invariant with a single constant value \p out.
- *
- * Performs a bounded BFS through MULTIEQUAL/COPY/CAST inputs; all non-cyclic
- * inputs must evaluate to the exact same constant \p out.
- */
-bool evalConstLoopPhi(const Varnode *root, const Funcdata &ro_data, int depth, uintb &out)
-{
-	if (!root || depth > kMaxExprDepth || !root->isWritten() || root->getSize() <= 0 || root->getSize() > 8)
-		return false;
-	const PcodeOp *rdef = root->getDef();
-	if (!rdef || rdef->code() != CPUI_MULTIEQUAL)
-		return false;
-
-	std::unordered_set<const Varnode *> phis;
-	std::vector<const Varnode *> work;
-	work.push_back(root);
-	phis.insert(root);
-
-	bool have_const = false;
-	uintb const_val = 0;
-	StateEnv empty;
-
-	for (size_t wi = 0; wi < work.size(); ++wi) {
-		if (work.size() > 16)
-			return false;
-		const Varnode *cur = work[wi];
-		const PcodeOp *def = cur->getDef();
-		for (int4 i = 0; i < def->numInput(); ++i) {
-			const Varnode *in = def->getIn(i);
-			// Unwrap COPY/CAST chain to check for back-edge or nested MULTIEQUAL.
-			for (int hop = 0; hop < 4 && in && in->isWritten(); ++hop) {
-				const OpCode opc = in->getDef()->code();
-				if (opc == CPUI_COPY || opc == CPUI_CAST) {
-					in = in->getDef()->getIn(0);
-					continue;
-				}
-				break;
-			}
-			if (!in)
-				return false;
-			if (phis.count(in))
-				continue;
-			if (in->isWritten() && in->getDef() && in->getDef()->code() == CPUI_MULTIEQUAL) {
-				if (in->getSize() != root->getSize())
-					return false;
-				phis.insert(in);
-				work.push_back(in);
-				continue;
-			}
-			uintb val = 0;
-			if (!evalExprWithState(in, empty, depth + 1, val, &ro_data))
-				return false;
-			val &= maskForSize(root->getSize());
-			if (!have_const) {
-				const_val = val;
-				have_const = true;
-			} else if (val != const_val) {
-				return false;
-			}
-		}
-	}
-	if (!have_const)
-		return false;
-	out = const_val;
-	return true;
-}
-
-bool evalExprWithState(
-	const Varnode *vn,
-	const StateEnv &env,
-	int depth,
-	uintb &out,
-	const Funcdata *ro_data)
-{
-	if (!vn || depth > kMaxExprDepth)
-		return false;
-	const int4 out_sz = vn->getSize();
-	if (out_sz <= 0 || out_sz > 8)
-		return false;
-	const uintb out_mask = maskForSize(out_sz);
-	if (vn->isConstant()) {
-		out = vn->getOffset() & out_mask;
-		return true;
-	}
-	for (int k = 0; k < env.count; ++k) {
-		if (env.vns[k] && vn == env.vns[k]) {
-			out = env.vals[k] & out_mask;
-			return true;
-		}
-	}
-	if (!vn->isWritten())
-		return false;
-	const PcodeOp *def = vn->getDef();
-	if (!def)
-		return false;
-
-	switch (def->code()) {
-	case CPUI_COPY:
-	case CPUI_CAST: {
-		uintb a = 0;
-		if (!evalExprWithState(def->getIn(0), env, depth + 1, a, ro_data))
-			return false;
-		out = a & out_mask;
-		return true;
-	}
-	case CPUI_INT_ZEXT: {
-		uintb a = 0;
-		if (!evalExprWithState(def->getIn(0), env, depth + 1, a, ro_data))
-			return false;
-		out = a & out_mask;
-		return true;
-	}
-	case CPUI_INT_SEXT: {
-		const int4 in_sz = def->getIn(0)->getSize();
-		if (in_sz <= 0 || in_sz > 8)
-			return false;
-		uintb a = 0;
-		if (!evalExprWithState(def->getIn(0), env, depth + 1, a, ro_data))
-			return false;
-		out = static_cast<uintb>(signExtend(a, in_sz)) & out_mask;
-		return true;
-	}
-	case CPUI_SUBPIECE: {
-		if (!def->getIn(1)->isConstant())
-			return false;
-		const int4 in_sz = def->getIn(0)->getSize();
-		if (in_sz <= 0 || in_sz > 8)
-			return false;
-		uintb a = 0;
-		if (!evalExprWithState(def->getIn(0), env, depth + 1, a, ro_data))
-			return false;
-		uintb trunc_bytes = def->getIn(1)->getOffset();
-		if (trunc_bytes >= static_cast<uintb>(in_sz)) {
-			out = 0;
-			return true;
-		}
-		out = (a >> (trunc_bytes * 8)) & out_mask;
-		return true;
-	}
-	case CPUI_PIECE: {
-		const int4 hi_sz = def->getIn(0)->getSize();
-		const int4 lo_sz = def->getIn(1)->getSize();
-		if (hi_sz <= 0 || lo_sz <= 0 || hi_sz + lo_sz != out_sz || out_sz > 8)
-			return false;
-		uintb hi = 0, lo = 0;
-		if (!evalExprWithState(def->getIn(0), env, depth + 1, hi, ro_data) ||
-			!evalExprWithState(def->getIn(1), env, depth + 1, lo, ro_data))
-			return false;
-		out = ((hi << (lo_sz * 8)) | (lo & maskForSize(lo_sz))) & out_mask;
-		return true;
-	}
-	case CPUI_BOOL_NEGATE: {
-		uintb a = 0;
-		if (!evalExprWithState(def->getIn(0), env, depth + 1, a, ro_data))
-			return false;
-		out = (a == 0) ? 1 : 0;
-		return true;
-	}
-	case CPUI_INT_NEGATE: {
-		uintb a = 0;
-		if (!evalExprWithState(def->getIn(0), env, depth + 1, a, ro_data))
-			return false;
-		out = (~a) & out_mask;
-		return true;
-	}
-	case CPUI_INT_2COMP: {
-		uintb a = 0;
-		if (!evalExprWithState(def->getIn(0), env, depth + 1, a, ro_data))
-			return false;
-		out = (0 - a) & out_mask;
-		return true;
-	}
-	case CPUI_PTRSUB: {
-		uintb a = 0, b = 0;
-		if (!evalExprWithState(def->getIn(0), env, depth + 1, a, ro_data) ||
-			!evalExprWithState(def->getIn(1), env, depth + 1, b, ro_data))
-			return false;
-		out = (a + b) & out_mask;
-		return true;
-	}
-	case CPUI_PTRADD: {
-		if (def->numInput() < 3 || !def->getIn(2)->isConstant())
-			return false;
-		uintb base = 0, idx = 0;
-		if (!evalExprWithState(def->getIn(0), env, depth + 1, base, ro_data) ||
-			!evalExprWithState(def->getIn(1), env, depth + 1, idx, ro_data))
-			return false;
-		const int4 idx_sz = def->getIn(1)->getSize();
-		if (idx_sz <= 0 || idx_sz > 8)
-			return false;
-		uintb elem = def->getIn(2)->getOffset();
-		uintb scaled = static_cast<uintb>(signExtend(idx, idx_sz)) * elem;
-		out = (base + scaled) & out_mask;
-		return true;
-	}
-	case CPUI_MULTIEQUAL:
-		if (!ro_data)
-			return false;
-		return evalConstLoopPhi(vn, *ro_data, depth + 1, out);
-	case CPUI_LOAD: {
-		if (!ro_data || def->numInput() < 2 || !def->getIn(0)->isConstant())
-			return false;
-		AddrSpace *spc = def->getIn(0)->getSpaceFromConst();
-		Architecture *arch = ro_data->getArch();
-		if (!spc || !arch || !arch->loader || !arch->symboltab ||
-			spc->getType() != IPTR_PROCESSOR || spc == arch->getStackSpace())
-			return false;
-		uintb ptr_off = 0;
-		if (!evalExprWithState(def->getIn(1), env, depth + 1, ptr_off, ro_data))
-			return false;
-		uintb byte_off = AddrSpace::addressToByte(ptr_off, spc->getWordSize());
-		if (byte_off > (~static_cast<uintb>(0)) - static_cast<uintb>(out_sz - 1))
-			return false;
-		for (int4 k = 0; k < out_sz; ++k) {
-			Address byte_addr(spc, byte_off + static_cast<uintb>(k));
-			if ((arch->symboltab->getProperty(byte_addr) & Varnode::readonly) == 0)
-				return false;
-		}
-		uint8_t buf[8] = { 0 };
-		try {
-			arch->loader->loadFill(buf, out_sz, Address(spc, byte_off));
-		} catch (const LowlevelError &) {
-			return false;
-		}
-		uintb val = 0;
-		if (spc->isBigEndian()) {
-			for (int4 k = 0; k < out_sz; ++k)
-				val = (val << 8) | static_cast<uintb>(buf[k]);
-		} else {
-			for (int4 k = 0; k < out_sz; ++k)
-				val |= static_cast<uintb>(buf[k]) << (8 * k);
-		}
-		out = val & out_mask;
-		return true;
-	}
-	case CPUI_INT_EQUAL:
-	case CPUI_INT_NOTEQUAL:
-	case CPUI_INT_LESS:
-	case CPUI_INT_LESSEQUAL:
-	case CPUI_INT_SLESS:
-	case CPUI_INT_SLESSEQUAL:
-	case CPUI_BOOL_AND:
-	case CPUI_BOOL_OR:
-	case CPUI_BOOL_XOR:
-	case CPUI_INT_ADD:
-	case CPUI_INT_SUB:
-	case CPUI_INT_AND:
-	case CPUI_INT_OR:
-	case CPUI_INT_XOR:
-	case CPUI_INT_LEFT:
-	case CPUI_INT_RIGHT:
-	case CPUI_INT_SRIGHT:
-	case CPUI_INT_MULT: {
-		const int4 in_sz = def->getIn(0)->getSize();
-		const int4 in1_sz = def->getIn(1)->getSize();
-		if (in_sz <= 0 || in_sz > 8 || in1_sz <= 0 || in1_sz > 8)
-			return false;
-		uintb a = 0, b = 0;
-		if (!evalExprWithState(def->getIn(0), env, depth + 1, a, ro_data) ||
-			!evalExprWithState(def->getIn(1), env, depth + 1, b, ro_data))
-			return false;
-		const int4 bits = in_sz * 8;
-		switch (def->code()) {
-		case CPUI_INT_EQUAL:
-			out = (a == b) ? 1 : 0;
-			return true;
-		case CPUI_INT_NOTEQUAL:
-			out = (a != b) ? 1 : 0;
-			return true;
-		case CPUI_INT_LESS:
-			out = (a < b) ? 1 : 0;
-			return true;
-		case CPUI_INT_LESSEQUAL:
-			out = (a <= b) ? 1 : 0;
-			return true;
-		case CPUI_INT_SLESS:
-			out = (signExtend(a, in_sz) < signExtend(b, in_sz)) ? 1 : 0;
-			return true;
-		case CPUI_INT_SLESSEQUAL:
-			out = (signExtend(a, in_sz) <= signExtend(b, in_sz)) ? 1 : 0;
-			return true;
-		case CPUI_BOOL_AND:
-			out = ((a != 0) && (b != 0)) ? 1 : 0;
-			return true;
-		case CPUI_BOOL_OR:
-			out = ((a != 0) || (b != 0)) ? 1 : 0;
-			return true;
-		case CPUI_BOOL_XOR:
-			out = ((a != 0) != (b != 0)) ? 1 : 0;
-			return true;
-		case CPUI_INT_ADD:
-			out = (a + b) & out_mask;
-			return true;
-		case CPUI_INT_SUB:
-			out = (a - b) & out_mask;
-			return true;
-		case CPUI_INT_AND:
-			out = (a & b) & out_mask;
-			return true;
-		case CPUI_INT_OR:
-			out = (a | b) & out_mask;
-			return true;
-		case CPUI_INT_XOR:
-			out = (a ^ b) & out_mask;
-			return true;
-		case CPUI_INT_LEFT:
-			out = (b >= static_cast<uintb>(bits)) ? 0 : ((a << b) & out_mask);
-			return true;
-		case CPUI_INT_RIGHT:
-			out = (b >= static_cast<uintb>(bits)) ? 0 : ((a >> b) & out_mask);
-			return true;
-		case CPUI_INT_SRIGHT: {
-			intb sa = signExtend(a, in_sz);
-			if (b >= static_cast<uintb>(bits))
-				out = (sa < 0) ? out_mask : 0;
-			else
-				out = static_cast<uintb>(sa >> b) & out_mask;
-			return true;
-		}
-		case CPUI_INT_MULT:
-			out = (a * b) & out_mask;
-			return true;
-		default:
-			return false;
-		}
-	}
-	default:
-		return false;
-	}
-}
-
-bool evalConstOnly(const Varnode *vn, uintb &out)
-{
-	StateEnv empty;
-	return evalExprWithState(vn, empty, 0, out);
-}
-
-bool dominates(const FlowBlock *dom, const FlowBlock *node)
+bool dominates(const FlowBlock *dom, const FlowBlock *node, int4 max_steps)
 {
 	const FlowBlock *cur = node;
-	for (int guard = 0; cur && guard < 1024; ++guard) {
+	for (int4 guard = 0; cur && guard <= max_steps; ++guard) {
 		if (cur == dom)
 			return true;
 		cur = cur->getImmedDom();
+	}
+	return false;
+}
+
+bool hasForbiddenVarnodeOutput(const Varnode *out)
+{
+	return out && (out->isPersist() || out->isVolatile() || out->isAddrForce() || out->isStackStore());
+}
+
+bool hasVolatileInput(const PcodeOp *op)
+{
+	if (!op)
+		return false;
+	for (int4 i = 0; i < op->numInput(); ++i) {
+		const Varnode *in = op->getIn(i);
+		if (in && in->isVolatile())
+			return true;
 	}
 	return false;
 }
@@ -425,6 +90,8 @@ bool hasSideEffectOp(const BlockBasic *bb)
 		default:
 			break;
 		}
+		if (hasForbiddenVarnodeOutput(op->getOut()) || hasVolatileInput(op))
+			return true;
 	}
 	return false;
 }
@@ -491,19 +158,26 @@ bool allNonPhiOutputsLocalTo(
 {
 	for (auto it = bb->beginOp(); it != bb->endOp(); ++it) {
 		const PcodeOp *op = *it;
+		if (hasVolatileInput(op))
+			return false;
 		const OpCode opc = op->code();
 		if (opc == CPUI_MULTIEQUAL || opc == CPUI_INDIRECT || op->isBranch())
 			continue;
-		// Ghidra SSA may insert COPY/CAST of a block-local MULTIEQUAL (value pass-through);
-		// skipping this block in pre-SSA preserves the underlying live variable across edges.
-		if ((opc == CPUI_COPY || opc == CPUI_CAST) && op->getIn(0) && op->getIn(0)->isWritten()) {
-			const PcodeOp *in_def = op->getIn(0)->getDef();
-			if (in_def && in_def->code() == CPUI_MULTIEQUAL && in_def->getParent() == bb)
-				continue;
-		}
 		const Varnode *out = op->getOut();
 		if (!out)
 			continue;
+		if (hasForbiddenVarnodeOutput(out))
+			return false;
+		// Ghidra SSA may insert same-storage COPY/CAST of a block-local MULTIEQUAL
+		// (value pass-through); only exempt when storage address and size match
+		// identically so register-to-register moves are never silently dropped.
+		if ((opc == CPUI_COPY || opc == CPUI_CAST) && op->getIn(0) && op->getIn(0)->isWritten()) {
+			const Varnode *in0 = op->getIn(0);
+			const PcodeOp *in_def = in0->getDef();
+			if (in_def && in_def->code() == CPUI_MULTIEQUAL && in_def->getParent() == bb &&
+				out->getAddr() == in0->getAddr() && out->getSize() == in0->getSize())
+				continue;
+		}
 		std::unordered_set<const Varnode *> visited;
 		if (!usedOnlyBySkippedOrStatePhis(out, state_phis, state_count, skipped_blocks, visited, 0))
 			return false;
@@ -580,7 +254,7 @@ const BlockBasic *traceDispatchTarget(
 		const PcodeOp *last = cur->lastOp();
 		if (cur->sizeOut() == 2 && last && last->code() == CPUI_CBRANCH) {
 			uintb cond_val = 0;
-			if (!evalExprWithState(last->getIn(1), env, 0, cond_val))
+			if (!evalExprWithState(last->getIn(1), env, cond_val))
 				return (cur == header) ? nullptr : cur;
 			// Match Ghidra's ActionDeterminedBranch convention:
 			// taken_slot = 1 when (cond != 0) != isBooleanFlip(), else 0.
@@ -596,27 +270,9 @@ const BlockBasic *traceDispatchTarget(
 			if (!jt || !jt->isRecovered() || !jt->isLabelled())
 				return nullptr;
 			uintb sw_val = 0;
-			if (!evalExprWithState(last->getIn(0), env, 0, sw_val))
+			if (!evalExprWithState(last->getIn(0), env, sw_val))
 				return (cur == header) ? nullptr : cur;
-			const BlockBasic *matched = nullptr;
-			for (int4 s = 0; s < cur->sizeOut(); ++s) {
-				const FlowBlock *out_bl = cur->getOut(s);
-				const int4 nidx = jt->numIndicesByBlock(out_bl);
-				for (int4 k = 0; k < nidx; ++k) {
-					const int4 idx = jt->getIndexByBlock(out_bl, k);
-					if (jt->getLabelByIndex(idx) == sw_val) {
-						matched = static_cast<const BlockBasic *>(out_bl);
-						break;
-					}
-				}
-				if (matched)
-					break;
-			}
-			if (!matched) {
-				const int4 def_slot = jt->getDefaultBlock();
-				if (def_slot >= 0 && def_slot < cur->sizeOut())
-					matched = static_cast<const BlockBasic *>(cur->getOut(def_slot));
-			}
+			const BlockBasic *matched = lookupJumpTableTarget(jt, cur, sw_val);
 			if (!matched)
 				return nullptr;
 			dispatch_blocks.insert(cur);
@@ -658,7 +314,7 @@ bool isDispatcherDefaultArm(
 				dispatch_blocks.insert(c);
 			return true;
 		}
-		if (hasSideEffectOp(cur) || cur->sizeIn() != 1)
+		if (cur->isEntryPoint() || hasSideEffectOp(cur) || cur->sizeIn() != 1)
 			return false;
 		chain.push_back(cur);
 		cur = static_cast<const BlockBasic *>(cur->getIn(0));
@@ -673,11 +329,14 @@ void tryStateTuple(
 	int state_count,
 	DeflattenPlan &best)
 {
+	if (!header || header->isEntryPoint() || header->getStart().isInvalid())
+		return;
+
 	StateEnv sym_env;
 	sym_env.count = state_count;
 	for (int k = 0; k < state_count; ++k) {
 		const Varnode *sv = state_phis[k]->getOut();
-		if (!sv)
+		if (!sv || sv->getAddr().isInvalid())
 			return;
 		const int4 sz = sv->getSize();
 		if (sz != 1 && sz != 2 && sz != 4 && sz != 8)
@@ -745,7 +404,7 @@ void tryStateTuple(
 		bool all_pure_of_header = true;
 		for (int k = 0; k < state_count; ++k) {
 			uintb dummy = 0;
-			if (!evalExprWithState(pe.vns[k], sym_env, 0, dummy)) {
+			if (!evalExprWithState(pe.vns[k], sym_env, dummy)) {
 				all_pure_of_header = false;
 				break;
 			}
@@ -823,7 +482,10 @@ void tryStateTuple(
 		for (int k = 0; k < state_count; ++k)
 			env.vals[k] = re.vals[k];
 		const BlockBasic *target = traceDispatchTarget(data, header, env, dispatch_blocks);
-		if (!target || target == header || collector_blocks.find(target) != collector_blocks.end())
+		if (!target || target == header || target->isEntryPoint() ||
+			target->getStart().isInvalid() || collector_blocks.find(target) != collector_blocks.end())
+			return;
+		if (re.edge_dst->isEntryPoint() || re.edge_dst->getStart().isInvalid())
 			return;
 		EdgeKey ek{ re.pred, re.edge_dst };
 		auto pit = edge_to_target.find(ek);
@@ -846,19 +508,25 @@ void tryStateTuple(
 			const BlockBasic *p = static_cast<const BlockBasic *>(re.pred->getIn(0));
 			if (p && !p->getStart().isInvalid()) {
 				pred_parent_start = p->getStart();
-				pred_parent_out_slot = p->getOutIndex(re.pred);
+				int4 slot = p->getOutIndex(re.pred);
+				// Normalize Pass 1 branch slot back to raw pre-SSA fallthru/taken ordering.
+				if (p->sizeOut() == 2 && p->lastOp() && p->lastOp()->isFallthruTrue()) {
+					slot = 1 - slot;
+				}
+				pred_parent_out_slot = slot;
 			}
 		}
-		if (re.edge_dst->getStart().isInvalid())
-			return;
 		redirects.push_back(DeflattenEdgeRedirect{
 			re.pred->getStart(),
 			re.pred->getStop(),
 			pred_op_addr,
 			pred_parent_start,
 			pred_parent_out_slot,
+			re.pred->isEntryPoint(),
 			re.edge_dst->getStart(),
+			re.edge_dst->getStop(),
 			target->getStart(),
+			target->getStop(),
 		});
 	}
 
@@ -877,7 +545,8 @@ void tryStateTuple(
 		skipped_blocks.insert(cb);
 
 	// Soundness: no real predecessor or resolved target may be inside skipped_blocks,
-	// and no skipped block may compute a non-phi value used outside skipped_blocks.
+	// every skipped block must have a valid non-entry address range for Pass 2 pre-SSA
+	// verification, and no skipped block may compute a non-phi value used outside skipped_blocks.
 	for (const auto &kv : edge_to_target) {
 		if (skipped_blocks.find(kv.first.pred) != skipped_blocks.end() ||
 			skipped_blocks.find(kv.second) != skipped_blocks.end()) {
@@ -885,15 +554,393 @@ void tryStateTuple(
 		}
 	}
 	for (const BlockBasic *sb : skipped_blocks) {
+		if (!sb || sb->isEntryPoint() || sb->getStart().isInvalid())
+			return;
 		if (!allNonPhiOutputsLocalTo(sb, state_phis, state_count, skipped_blocks))
 			return;
 	}
 
+	// Track each state variable's storage and whether it has uses outside skipped_blocks.
+	// If a state variable is used outside skipped_blocks, no skipped block may write to
+	// storage overlapping it.
+	std::vector<DeflattenStateStorage> state_storages;
+	state_storages.reserve(static_cast<size_t>(state_count));
+	for (int k = 0; k < state_count; ++k) {
+		const Varnode *sv = state_phis[k]->getOut();
+		std::unordered_set<const Varnode *> visited;
+		const bool only_local = usedOnlyBySkippedOrStatePhis(sv, state_phis, state_count, skipped_blocks, visited, 0);
+		const bool live_outside = !only_local;
+		if (live_outside) {
+			for (const BlockBasic *sb : skipped_blocks) {
+				for (auto oit = sb->beginOp(); oit != sb->endOp(); ++oit) {
+					const PcodeOp *op = *oit;
+					const OpCode opc = op->code();
+					if (opc == CPUI_MULTIEQUAL || opc == CPUI_INDIRECT || op->isBranch())
+						continue;
+					const Varnode *out = op->getOut();
+					if (out && rangesOverlap(out->getAddr(), out->getSize(), sv->getAddr(), sv->getSize()))
+						return;
+				}
+			}
+		}
+		state_storages.push_back(DeflattenStateStorage{ sv->getAddr(), sv->getSize(), live_outside });
+	}
+
 	if (redirects.size() > best.redirects.size()) {
 		best.header_start = header->getStart();
+		best.header_stop = header->getStop();
+		best.state_storages = std::move(state_storages);
+		best.skipped_blocks.clear();
+		best.skipped_blocks.reserve(skipped_blocks.size());
+		for (const BlockBasic *sb : skipped_blocks) {
+			best.skipped_blocks.push_back(DeflattenBlockKey{ sb->getStart(), sb->getStop() });
+		}
 		best.redirects = std::move(redirects);
 	}
 }
+
+struct WrittenStorage {
+	Address addr;
+	int4 size = 0;
+	bool is_flag = false;
+
+	bool operator==(const WrittenStorage &o) const
+	{
+		return addr == o.addr && size == o.size && is_flag == o.is_flag;
+	}
+};
+
+struct WrittenStorageHash {
+	size_t operator()(const WrittenStorage &w) const
+	{
+		size_t h = std::hash<const void *>()(w.addr.getSpace());
+		h ^= std::hash<uintb>()(w.addr.getOffset()) + 0x9e3779b9 + (h << 6) + (h >> 2);
+		h ^= static_cast<size_t>(w.size) << 1;
+		h ^= static_cast<size_t>(w.is_flag);
+		return h;
+	}
+};
+
+struct PreSsaChecker {
+	const Funcdata &data;
+	Architecture *arch = nullptr;
+	AddrSpace *reg_space = nullptr;
+	AddrSpace *data_space = nullptr;
+	AddrSpace *code_space = nullptr;
+	AddrSpace *stack_space = nullptr;
+	const std::vector<DeflattenStateStorage> &state_storages;
+	std::vector<VarnodeData> stack_bases;
+	std::unordered_set<uintb> standalone_flag_offsets;
+
+	PreSsaChecker(const Funcdata &fd, const std::vector<DeflattenStateStorage> &states)
+		: data(fd), state_storages(states)
+	{
+		arch = fd.getArch();
+		if (!arch)
+			return;
+		reg_space = arch->getSpaceByName("register");
+		data_space = arch->getDefaultDataSpace();
+		code_space = arch->getDefaultCodeSpace();
+		stack_space = arch->getStackSpace();
+		if (stack_space) {
+			for (int4 i = 0; i < stack_space->numSpacebase(); ++i) {
+				stack_bases.push_back(stack_space->getSpacebase(i));
+			}
+		}
+
+		// Identify standalone 1-byte CPU flag / condition-code registers (registers in
+		// register space of size 1 not overlapped by any larger register, and not ABI
+		// input/output/unaffected/persistent/volatile storage).
+		if (reg_space && arch->translate) {
+			std::map<VarnodeData, std::string> regs;
+			arch->translate->getAllRegisters(regs);
+			std::vector<VarnodeData> large_regs;
+			std::vector<VarnodeData> byte_regs;
+			for (const auto &kv : regs) {
+				const VarnodeData &vd = kv.first;
+				if (vd.space != reg_space)
+					continue;
+				if (vd.size > 1)
+					large_regs.push_back(vd);
+				else if (vd.size == 1)
+					byte_regs.push_back(vd);
+			}
+			const FuncProto &proto = data.getFuncProto();
+			for (const VarnodeData &br : byte_regs) {
+				bool overlaps_large = false;
+				for (const VarnodeData &lr : large_regs) {
+					if (rangesOverlap(Address(reg_space, br.offset), 1, Address(reg_space, lr.offset), static_cast<int4>(lr.size))) {
+						overlaps_large = true;
+						break;
+					}
+				}
+				if (overlaps_large)
+					continue;
+				const Address flag_addr(reg_space, br.offset);
+				if (arch->symboltab) {
+					const uint4 prop = arch->symboltab->getProperty(flag_addr);
+					if ((prop & (Varnode::volatil | Varnode::persist)) != 0)
+						continue;
+				}
+				if (isStackPointerOverlap(flag_addr, 1))
+					continue;
+				const uint4 eff = proto.hasEffect(flag_addr, 1);
+				if (eff == EffectRecord::unaffected || eff == EffectRecord::return_address)
+					continue;
+				if (proto.characterizeAsOutput(flag_addr, 1) != ParamEntry::no_containment ||
+					proto.characterizeAsInputParam(flag_addr, 1) != ParamEntry::no_containment)
+					continue;
+				standalone_flag_offsets.insert(br.offset);
+			}
+		}
+	}
+
+	bool isStackPointerOverlap(const Address &addr, int4 sz) const
+	{
+		for (const VarnodeData &sb : stack_bases) {
+			if (rangesOverlap(addr, sz, Address(sb.space, sb.offset), static_cast<int4>(sb.size)))
+				return true;
+		}
+		return false;
+	}
+
+	bool hasVolatileOrPersistBytes(const Address &addr, int4 sz, uint4 mask) const
+	{
+		if (!arch || !arch->symboltab || addr.isInvalid() || sz <= 0)
+			return true;
+		AddrSpace *spc = addr.getSpace();
+		const uintb off = addr.getOffset();
+		const uintb max_u = ~static_cast<uintb>(0);
+		if (off > max_u - static_cast<uintb>(sz - 1))
+			return true;
+		for (int4 k = 0; k < sz; ++k) {
+			const uint4 prop = arch->symboltab->getProperty(Address(spc, off + static_cast<uintb>(k)));
+			if ((prop & mask) != 0)
+				return true;
+		}
+		return false;
+	}
+
+	bool matchesWritableStateStorage(const Address &addr, int4 sz) const
+	{
+		for (const DeflattenStateStorage &st : state_storages) {
+			if (!rangesOverlap(addr, sz, st.addr, st.size))
+				continue;
+			// Never allow bypassing a write to a state register that is live outside skipped_blocks.
+			if (st.live_outside)
+				return false;
+			return true;
+		}
+		return false;
+	}
+
+	bool checkBlockPure(const BlockBasic *bb, std::vector<WrittenStorage> &writes_out) const
+	{
+		if (!bb || !arch)
+			return false;
+		for (auto it = bb->beginOp(); it != bb->endOp(); ++it) {
+			const PcodeOp *op = *it;
+			switch (op->code()) {
+			case CPUI_STORE:
+			case CPUI_LOAD:
+			case CPUI_CALL:
+			case CPUI_CALLIND:
+			case CPUI_CALLOTHER:
+			case CPUI_RETURN:
+			case CPUI_NEW:
+			case CPUI_INSERT:
+				return false;
+			default:
+				break;
+			}
+			for (int4 i = 0; i < op->numInput(); ++i) {
+				const Varnode *in = op->getIn(i);
+				if (!in || !in->getSpace())
+					continue;
+				const spacetype st = in->getSpace()->getType();
+				if (st == IPTR_CONSTANT || st == IPTR_INTERNAL || st == IPTR_IOP || st == IPTR_FSPEC)
+					continue;
+				if (in->isVolatile() || hasVolatileOrPersistBytes(in->getAddr(), in->getSize(), Varnode::volatil))
+					return false;
+			}
+
+			const Varnode *out = op->getOut();
+			if (!out)
+				continue;
+			const AddrSpace *spc = out->getSpace();
+			const int4 sz = out->getSize();
+			if (!spc || sz <= 0 || sz > 8)
+				return false;
+
+			if (spc->getType() == IPTR_INTERNAL) {
+				writes_out.push_back(WrittenStorage{ out->getAddr(), sz, false });
+				continue;
+			}
+
+			// Non-temporary writes in raw pre-SSA P-code must target register space only
+			// (never RAM, code space, or stack space), and never volatile/persistent/SP storage.
+			if (!reg_space || spc != reg_space || spc == data_space || spc == code_space || spc == stack_space)
+				return false;
+			if (out->isVolatile() || out->isPersist() ||
+				hasVolatileOrPersistBytes(out->getAddr(), sz, Varnode::volatil | Varnode::persist) ||
+				isStackPointerOverlap(out->getAddr(), sz))
+				return false;
+
+			if (sz == 1 && standalone_flag_offsets.count(out->getOffset())) {
+				writes_out.push_back(WrittenStorage{ out->getAddr(), 1, true });
+				continue;
+			}
+			if (matchesWritableStateStorage(out->getAddr(), sz)) {
+				writes_out.push_back(WrittenStorage{ out->getAddr(), sz, false });
+				continue;
+			}
+			return false;
+		}
+		return true;
+	}
+
+	/**
+	 * \brief Prove on the raw pre-SSA CFG (using planned redirects) that no byte of \p ws
+	 *        is live along any path reachable from any target in \p target_blocks.
+	 */
+	bool isWriteDeadFromTargets(
+		const WrittenStorage &ws,
+		const std::vector<const BlockBasic *> &target_blocks,
+		const std::unordered_set<const BlockBasic *> &skipped_set,
+		const std::unordered_map<const BlockBasic *, std::vector<std::pair<const BlockBasic *, const BlockBasic *>>> &redir_map) const
+	{
+		if (ws.size <= 0 || ws.size > 8 || ws.addr.isInvalid())
+			return false;
+		AddrSpace *spc = ws.addr.getSpace();
+		const uintb base_off = ws.addr.getOffset();
+		const uint8_t full_mask = (ws.size == 8) ? 0xFFu : static_cast<uint8_t>((1u << ws.size) - 1u);
+		const FuncProto &proto = data.getFuncProto();
+
+		auto overlapsMask = [&](const Address &a, int4 sz) -> uint8_t {
+			if (a.isInvalid() || sz <= 0 || a.getSpace() != spc)
+				return 0;
+			const uintb a_off = a.getOffset();
+			const uintb max_u = ~static_cast<uintb>(0);
+			const uintb a_span = static_cast<uintb>(sz - 1);
+			const uintb a_end = (a_off > max_u - a_span) ? max_u : (a_off + a_span);
+			uint8_t m = 0;
+			for (int4 k = 0; k < ws.size; ++k) {
+				const uintb b_off = base_off + static_cast<uintb>(k);
+				if (b_off >= a_off && b_off <= a_end)
+					m |= static_cast<uint8_t>(1u << k);
+			}
+			return m;
+		};
+
+		auto isLiveAtReturn = [&](uint8_t mask) -> bool {
+			if (spc != reg_space)
+				return false;
+			for (int4 k = 0; k < ws.size; ++k) {
+				if ((mask & (1u << k)) == 0)
+					continue;
+				const Address byte_addr(spc, base_off + static_cast<uintb>(k));
+				if (proto.characterizeAsOutput(byte_addr, 1) != ParamEntry::no_containment)
+					return true;
+				const uint4 eff = proto.hasEffect(byte_addr, 1);
+				if (eff == EffectRecord::unaffected || eff == EffectRecord::return_address)
+					return true;
+			}
+			return false;
+		};
+
+		std::unordered_map<const BlockBasic *, uint8_t> seen_live;
+		std::vector<std::pair<const BlockBasic *, uint8_t>> work;
+		work.reserve(target_blocks.size() * 2);
+		for (const BlockBasic *t : target_blocks) {
+			if (!t || skipped_set.count(t))
+				return false;
+			seen_live[t] = full_mask;
+			work.emplace_back(t, full_mask);
+		}
+
+		for (size_t wi = 0; wi < work.size(); ++wi) {
+			const BlockBasic *b = work[wi].first;
+			uint8_t mask = work[wi].second;
+			bool ended_by_return = false;
+
+			for (auto oit = b->beginOp(); oit != b->endOp() && mask != 0; ++oit) {
+				const PcodeOp *op = *oit;
+				// Check explicit reads of overlapping storage first.
+				for (int4 i = 0; i < op->numInput(); ++i) {
+					const Varnode *in = op->getIn(i);
+					if (in && (overlapsMask(in->getAddr(), in->getSize()) & mask) != 0)
+						return false;
+				}
+
+				const OpCode opc = op->code();
+				if (opc == CPUI_RETURN) {
+					ended_by_return = true;
+					if (isLiveAtReturn(mask))
+						return false;
+				} else if (opc == CPUI_CALL || opc == CPUI_CALLIND) {
+					if (spc == reg_space) {
+						FuncCallSpecs *fc = data.getCallSpecs(op);
+						if (!fc) {
+							if (!ws.is_flag)
+								return false;
+						} else {
+							for (int4 k = 0; k < ws.size; ++k) {
+								if ((mask & (1u << k)) == 0)
+									continue;
+								const Address byte_addr(spc, base_off + static_cast<uintb>(k));
+								if (fc->characterizeAsInputParam(byte_addr, 1) != ParamEntry::no_containment)
+									return false;
+								if (fc->hasEffect(byte_addr, 1) == EffectRecord::killedbycall)
+									mask &= static_cast<uint8_t>(~(1u << k));
+							}
+						}
+					}
+				} else if (opc == CPUI_CALLOTHER) {
+					if (spc == reg_space && !ws.is_flag)
+						return false;
+				}
+
+				// Kill bytes overwritten by this op's output.
+				const Varnode *out = op->getOut();
+				if (out) {
+					mask &= static_cast<uint8_t>(~overlapsMask(out->getAddr(), out->getSize()));
+				}
+			}
+
+			if (mask == 0)
+				continue;
+
+			if (b->sizeOut() == 0) {
+				if (!ended_by_return && isLiveAtReturn(mask))
+					return false;
+				continue;
+			}
+
+			auto rit = redir_map.find(b);
+			for (int4 s = 0; s < b->sizeOut(); ++s) {
+				const BlockBasic *succ = static_cast<const BlockBasic *>(b->getOut(s));
+				if (rit != redir_map.end()) {
+					for (const auto &pr : rit->second) {
+						if (pr.first == succ) {
+							succ = pr.second;
+							break;
+						}
+					}
+				}
+				if (!succ || skipped_set.count(succ))
+					return false;
+				uint8_t &prev = seen_live[succ];
+				const uint8_t newly_live = static_cast<uint8_t>(mask & ~prev);
+				if (newly_live != 0) {
+					prev |= newly_live;
+					work.emplace_back(succ, newly_live);
+				}
+			}
+		}
+
+		return true;
+	}
+};
 
 } // namespace
 
@@ -906,7 +953,7 @@ DeflattenPlan analyzeDeflattenPlan(Funcdata &data)
 
 	for (int4 bi = 0; bi < graph.getSize(); ++bi) {
 		const BlockBasic *header = static_cast<const BlockBasic *>(graph.getBlock(bi));
-		if (!header || header->isEntryPoint())
+		if (!header || header->isEntryPoint() || header->getStart().isInvalid())
 			continue;
 		const int4 nin = header->sizeIn();
 		if (nin < 2 || nin > kMaxDispatcherInEdges)
@@ -917,7 +964,7 @@ DeflattenPlan analyzeDeflattenPlan(Funcdata &data)
 		// Require at least one loop back-edge into header.
 		bool has_backedge = false;
 		for (int4 i = 0; i < nin; ++i) {
-			if (dominates(header, header->getIn(i))) {
+			if (dominates(header, header->getIn(i), graph.getSize())) {
 				has_backedge = true;
 				break;
 			}
@@ -966,10 +1013,13 @@ DeflattenPlan analyzeDeflattenPlan(Funcdata &data)
 
 bool applyDeflattenPlan(Funcdata &data, const DeflattenPlan &plan)
 {
-	if (plan.empty())
+	if (plan.empty() || plan.skipped_blocks.empty() || plan.state_storages.empty())
 		return false;
 
 	const BlockGraph &graph = data.getBasicBlocks();
+	if (graph.getSize() < 4)
+		return false;
+	const BlockBasic *entry_block = static_cast<const BlockBasic *>(graph.getBlock(0));
 
 	std::unordered_map<uintb, std::vector<BlockBasic *>> blocks_by_start;
 	std::vector<BlockBasic *> invalid_start_blocks;
@@ -984,22 +1034,54 @@ bool applyDeflattenPlan(Funcdata &data, const DeflattenPlan &plan)
 			blocks_by_start[bb->getStart().getOffset()].push_back(bb);
 	}
 
-	auto findBlockByStart = [&](const Address &addr) -> BlockBasic * {
-		if (addr.isInvalid())
+	// Strictly resolve a non-entry block uniquely, disambiguating duplicate getStart()
+	// (such as Ghidra's synthetic newfront entry block or SLEIGH intra-instruction splits).
+	auto findNonEntryBlock = [&](const Address &start, const Address &stop) -> BlockBasic * {
+		if (start.isInvalid())
 			return nullptr;
-		auto it = blocks_by_start.find(addr.getOffset());
+		auto it = blocks_by_start.find(start.getOffset());
 		if (it == blocks_by_start.end())
 			return nullptr;
+		BlockBasic *exact = nullptr;
+		int exact_matches = 0;
+		BlockBasic *start_only = nullptr;
+		int start_matches = 0;
 		for (BlockBasic *bb : it->second) {
-			if (bb->getStart() == addr)
-				return bb;
+			if (bb->isEntryPoint() || bb == entry_block || bb->getStart() != start)
+				continue;
+			start_only = bb;
+			start_matches++;
+			if (!stop.isInvalid() && bb->getStop() == stop) {
+				exact = bb;
+				exact_matches++;
+			}
 		}
-		return nullptr;
+		if (exact_matches == 1)
+			return exact;
+		if (exact_matches > 1)
+			return nullptr;
+		return (start_matches == 1) ? start_only : nullptr;
 	};
 
-	BlockBasic *header = findBlockByStart(plan.header_start);
+	BlockBasic *header = findNonEntryBlock(plan.header_start, plan.header_stop);
 	if (!header)
 		return false;
+
+	PreSsaChecker checker(data, plan.state_storages);
+	std::unordered_set<const BlockBasic *> skipped_set;
+	std::vector<WrittenStorage> skipped_writes;
+	skipped_set.reserve(plan.skipped_blocks.size() * 2);
+
+	// Verify raw pre-SSA purity of every recorded skipped block before resolving redirects.
+	for (const DeflattenBlockKey &sk : plan.skipped_blocks) {
+		BlockBasic *sb = findNonEntryBlock(sk.start, sk.stop);
+		if (!sb)
+			return false;
+		if (skipped_set.insert(sb).second) {
+			if (!checker.checkBlockPure(sb, skipped_writes))
+				return false;
+		}
+	}
 
 	struct ResolvedRedirect {
 		BlockBasic *src = nullptr;
@@ -1019,55 +1101,63 @@ bool applyDeflattenPlan(Funcdata &data, const DeflattenPlan &plan)
 			plan_endpoints.insert(r.new_dst_start.getOffset());
 	}
 
-	auto reachesThroughPureJumps = [&](BlockBasic *from, const BlockBasic *target) -> bool {
+	auto reachesThroughPureJumps = [&](BlockBasic *from, const BlockBasic *target,
+		std::vector<const BlockBasic *> &bridges_out,
+		std::vector<WrittenStorage> &bridge_writes_out) -> bool {
+		bridges_out.clear();
+		bridge_writes_out.clear();
 		const BlockBasic *cur = from;
+		std::unordered_set<const BlockBasic *> seen;
 		for (int hops = 0; hops < 6 && cur; ++hops) {
 			if (cur == target)
 				return true;
-			if (cur->sizeOut() != 1)
+			if (!seen.insert(cur).second)
+				return false;
+			if (cur->isEntryPoint() || cur == entry_block || cur->sizeOut() != 1)
 				return false;
 			if (!cur->getStart().isInvalid() && plan_endpoints.count(cur->getStart().getOffset()))
 				return false;
-			int op_count = 0;
-			bool ok_bridge = true;
-			for (auto it = cur->beginOp(); it != cur->endOp(); ++it) {
-				const OpCode opc = (*it)->code();
-				if (opc == CPUI_CALL || opc == CPUI_CALLIND || opc == CPUI_CALLOTHER ||
-					opc == CPUI_RETURN || opc == CPUI_LOAD || opc == CPUI_NEW ||
-					opc == CPUI_INSERT || ++op_count > 8) {
-					ok_bridge = false;
-					break;
-				}
-			}
-			if (!ok_bridge)
+			if (!checker.checkBlockPure(cur, bridge_writes_out))
 				return false;
+			bridges_out.push_back(cur);
 			cur = static_cast<const BlockBasic *>(cur->getOut(0));
 		}
 		return false;
 	};
 
-	auto findOutSlotReaching = [&](BlockBasic *bb, const BlockBasic *target, BlockBasic *&direct_dst_out) -> int4 {
+	auto findOutSlotReaching = [&](BlockBasic *bb, const BlockBasic *target,
+		BlockBasic *&direct_dst_out,
+		std::vector<const BlockBasic *> &bridges_out,
+		std::vector<WrittenStorage> &bridge_writes_out) -> int4 {
 		int4 found_slot = -1;
 		int count = 0;
+		std::vector<const BlockBasic *> tmp_bridges;
+		std::vector<WrittenStorage> tmp_writes;
 		for (int4 s = 0; s < bb->sizeOut(); ++s) {
 			BlockBasic *out_bb = static_cast<BlockBasic *>(bb->getOut(s));
-			if (reachesThroughPureJumps(out_bb, target)) {
+			if (reachesThroughPureJumps(out_bb, target, tmp_bridges, tmp_writes)) {
 				found_slot = s;
 				direct_dst_out = out_bb;
+				bridges_out = tmp_bridges;
+				bridge_writes_out = tmp_writes;
 				count++;
 			}
 		}
 		return (count == 1) ? found_slot : -1;
 	};
 
-	// Phase 1: fail-closed validation — every redirect must match uniquely before mutating CFG.
+	// Phase 1: fail-closed validation — every redirect must match uniquely and every
+	// skipped/bridge block must pass raw pre-SSA purity and deadness checks before mutating CFG.
 	for (const auto &r : plan.redirects) {
-		BlockBasic *old_dst = r.old_dst_start.isInvalid() ? header : findBlockByStart(r.old_dst_start);
-		BlockBasic *new_dst = findBlockByStart(r.new_dst_start);
+		BlockBasic *old_dst = r.old_dst_start.isInvalid()
+			? header
+			: findNonEntryBlock(r.old_dst_start, r.old_dst_stop);
+		BlockBasic *new_dst = findNonEntryBlock(r.new_dst_start, r.new_dst_stop);
 		if (!old_dst || !new_dst || new_dst == header || new_dst == old_dst)
 			return false;
 
-		BlockBasic *src = nullptr;
+		BlockBasic *exact_src = nullptr;
+		int exact_count = 0;
 		BlockBasic *fallback_src = nullptr;
 		int fallback_count = 0;
 
@@ -1075,12 +1165,20 @@ bool applyDeflattenPlan(Funcdata &data, const DeflattenPlan &plan)
 			auto it = blocks_by_start.find(r.src_start.getOffset());
 			if (it != blocks_by_start.end()) {
 				for (BlockBasic *bb : it->second) {
+					if (bb->getStart() != r.src_start || bb->isEntryPoint() != r.src_is_entry)
+						continue;
 					BlockBasic *tmp_direct = nullptr;
-					if (bb->getStart() != r.src_start || findOutSlotReaching(bb, old_dst, tmp_direct) < 0)
+					std::vector<const BlockBasic *> tmp_bridges;
+					std::vector<WrittenStorage> tmp_writes;
+					if (findOutSlotReaching(bb, old_dst, tmp_direct, tmp_bridges, tmp_writes) < 0)
 						continue;
 					if (bb->getStop() == r.src_stop) {
-						src = bb;
-					} else {
+						exact_src = bb;
+						exact_count++;
+					} else if (!bb->getStop().isInvalid() && !r.src_stop.isInvalid() &&
+						bb->getStop() < r.src_stop && tmp_direct != old_dst) {
+						// Pass 1 may have spliced a verified pure bridge block onto bb;
+						// only permit fallback when bypassed bridge block(s) passed purity check.
 						fallback_src = bb;
 						fallback_count++;
 					}
@@ -1088,14 +1186,25 @@ bool applyDeflattenPlan(Funcdata &data, const DeflattenPlan &plan)
 			}
 		} else {
 			for (BlockBasic *bb : invalid_start_blocks) {
-				BlockBasic *tmp_direct = nullptr;
-				if (findOutSlotReaching(bb, old_dst, tmp_direct) < 0)
+				if (bb->isEntryPoint() != r.src_is_entry)
 					continue;
-				// Intra-instruction sub-block (e.g. cmov true arm): match by parent + slot or op addr.
+				BlockBasic *tmp_direct = nullptr;
+				std::vector<const BlockBasic *> tmp_bridges;
+				std::vector<WrittenStorage> tmp_writes;
+				if (findOutSlotReaching(bb, old_dst, tmp_direct, tmp_bridges, tmp_writes) < 0)
+					continue;
+				// Intra-instruction sub-block (e.g. cmov true arm): match by normalized parent + slot or op addr.
 				if (!r.src_parent_start.isInvalid() && r.src_parent_out_slot >= 0 && bb->sizeIn() == 1) {
 					const BlockBasic *p = static_cast<const BlockBasic *>(bb->getIn(0));
-					if (p && p->getStart() == r.src_parent_start && p->getOutIndex(bb) == r.src_parent_out_slot) {
-						src = bb;
+					if (p && p->getStart() == r.src_parent_start) {
+						int4 p_slot = p->getOutIndex(bb);
+						if (p->sizeOut() == 2 && p->lastOp() && p->lastOp()->isFallthruTrue()) {
+							p_slot = 1 - p_slot;
+						}
+						if (p_slot == r.src_parent_out_slot) {
+							exact_src = bb;
+							exact_count++;
+						}
 					}
 				} else if (!r.src_op_addr.isInvalid()) {
 					const PcodeOp *op = bb->lastOp() ? bb->lastOp() : bb->firstOp();
@@ -1106,23 +1215,55 @@ bool applyDeflattenPlan(Funcdata &data, const DeflattenPlan &plan)
 				}
 			}
 		}
-		if (!src && fallback_count == 1)
-			src = fallback_src;
-		if (!src || src == header || src == old_dst)
+
+		if (exact_count > 1)
+			return false;
+		BlockBasic *src = (exact_count == 1)
+			? exact_src
+			: ((exact_count == 0 && fallback_count == 1) ? fallback_src : nullptr);
+		if (!src || src == header || src == old_dst || skipped_set.count(src))
 			return false;
 
 		BlockBasic *direct_old_dst = nullptr;
-		int4 slot = findOutSlotReaching(src, old_dst, direct_old_dst);
-		if (slot < 0 || !direct_old_dst || new_dst == direct_old_dst)
+		std::vector<const BlockBasic *> chosen_bridges;
+		std::vector<WrittenStorage> chosen_bridge_writes;
+		int4 slot = findOutSlotReaching(src, old_dst, direct_old_dst, chosen_bridges, chosen_bridge_writes);
+		if (slot < 0 || !direct_old_dst || direct_old_dst->isEntryPoint() ||
+			direct_old_dst == entry_block || new_dst == direct_old_dst)
 			return false;
 		if (src->sizeOut() != 1 && src->sizeOut() != 2)
 			return false;
 		if (src->sizeOut() == 2) {
 			PcodeOp *last = src->lastOp();
-			if (!last || last->code() != CPUI_CBRANCH)
+			if (!last || last->code() != CPUI_CBRANCH || last->isFallthruTrue())
 				return false;
 		}
+		for (const BlockBasic *br : chosen_bridges) {
+			if (skipped_set.insert(br).second) {
+				if (!checker.checkBlockPure(br, skipped_writes))
+					return false;
+			}
+		}
 		resolved.push_back(ResolvedRedirect{ src, direct_old_dst, new_dst, slot });
+	}
+
+	// Verify no redirect source or target was absorbed into skipped_set (e.g. as a bridge)
+	// and verify every skipped/bridge block write is provably dead at all target blocks.
+	std::unordered_map<const BlockBasic *, std::vector<std::pair<const BlockBasic *, const BlockBasic *>>> redir_map;
+	std::unordered_set<const BlockBasic *> target_set;
+	std::vector<const BlockBasic *> target_blocks;
+	for (const auto &rr : resolved) {
+		if (skipped_set.count(rr.src) || skipped_set.count(rr.new_dst))
+			return false;
+		redir_map[rr.src].emplace_back(rr.old_dst, rr.new_dst);
+		if (target_set.insert(rr.new_dst).second)
+			target_blocks.push_back(rr.new_dst);
+	}
+
+	std::unordered_set<WrittenStorage, WrittenStorageHash> unique_writes(skipped_writes.begin(), skipped_writes.end());
+	for (const WrittenStorage &ws : unique_writes) {
+		if (!checker.isWriteDeadFromTargets(ws, target_blocks, skipped_set, redir_map))
+			return false;
 	}
 
 	// Phase 2: rewrite raw pre-SSA CFG edges.
@@ -1171,339 +1312,6 @@ bool applyDeflattenPlan(Funcdata &data, const DeflattenPlan &plan)
 	}
 
 	return true;
-}
-
-namespace {
-
-constexpr int kMaxIndBranchDepth = 16;
-constexpr int kMaxIndBranchNodes = 64;
-
-struct TwoValSelector {
-	Varnode *vn = nullptr;
-	bool is_bool = false;
-	uintb v0 = 0;
-	uintb v1 = 0;
-};
-
-bool isBoolProducer(const Varnode *vn)
-{
-	if (!vn || vn->getSize() != 1 || vn->isFree())
-		return false;
-	if (!vn->isWritten()) {
-		const Datatype *dt = vn->getType();
-		return dt && dt->getMetatype() == TYPE_BOOL;
-	}
-	const PcodeOp *def = vn->getDef();
-	if (!def)
-		return false;
-	switch (def->code()) {
-	case CPUI_INT_EQUAL:
-	case CPUI_INT_NOTEQUAL:
-	case CPUI_INT_LESS:
-	case CPUI_INT_LESSEQUAL:
-	case CPUI_INT_SLESS:
-	case CPUI_INT_SLESSEQUAL:
-	case CPUI_BOOL_NEGATE:
-	case CPUI_BOOL_AND:
-	case CPUI_BOOL_OR:
-	case CPUI_BOOL_XOR:
-	case CPUI_FLOAT_EQUAL:
-	case CPUI_FLOAT_NOTEQUAL:
-	case CPUI_FLOAT_LESS:
-	case CPUI_FLOAT_LESSEQUAL:
-		return true;
-	default:
-		return false;
-	}
-}
-
-bool extractTwoConstPhi(Varnode *vn, const Funcdata &data, uintb &c0, uintb &c1)
-{
-	if (!vn || vn->isFree() || !vn->isWritten())
-		return false;
-	const int4 sz = vn->getSize();
-	if (sz <= 0 || sz > 8)
-		return false;
-	const PcodeOp *def = vn->getDef();
-	if (!def || def->code() != CPUI_MULTIEQUAL || def->numInput() < 2)
-		return false;
-	StateEnv empty;
-	bool have0 = false;
-	bool have1 = false;
-	for (int4 i = 0; i < def->numInput(); ++i) {
-		uintb val = 0;
-		if (!evalExprWithState(def->getIn(i), empty, 0, val, &data))
-			return false;
-		if (!have0) {
-			c0 = val;
-			have0 = true;
-		} else if (val == c0) {
-			continue;
-		} else if (!have1) {
-			c1 = val;
-			have1 = true;
-		} else if (val != c1) {
-			return false;
-		}
-	}
-	return have0 && have1 && c0 != c1;
-}
-
-bool findSingleSelectorRec(
-	Varnode *vn,
-	const Funcdata &data,
-	int depth,
-	int &nodes,
-	std::unordered_set<const Varnode *> &visited,
-	TwoValSelector &sel)
-{
-	if (!vn || depth > kMaxIndBranchDepth || ++nodes > kMaxIndBranchNodes)
-		return false;
-	if (vn->isConstant())
-		return true;
-	if (vn->getSize() <= 0 || vn->getSize() > 8)
-		return false;
-	if (sel.vn == vn)
-		return true;
-	if (!visited.insert(vn).second)
-		return true;
-
-	auto recordLeaf = [&](Varnode *leaf, bool is_bool, uintb v0, uintb v1) -> bool {
-		if (leaf->isFree())
-			return false;
-		if (!sel.vn) {
-			sel.vn = leaf;
-			sel.is_bool = is_bool;
-			sel.v0 = v0;
-			sel.v1 = v1;
-			return true;
-		}
-		return sel.vn == leaf;
-	};
-
-	if (isBoolProducer(vn)) {
-		return recordLeaf(vn, true, 0, 1);
-	}
-	if (!vn->isWritten())
-		return false;
-	PcodeOp *def = vn->getDef();
-	if (!def)
-		return false;
-
-	const OpCode opc = def->code();
-	if (opc == CPUI_MULTIEQUAL) {
-		uintb inv_c = 0;
-		if (evalConstLoopPhi(vn, data, depth + 1, inv_c))
-			return true;
-		uintb c0 = 0, c1 = 0;
-		if (!extractTwoConstPhi(vn, data, c0, c1))
-			return false;
-		return recordLeaf(vn, false, c0, c1);
-	}
-
-	switch (opc) {
-	case CPUI_COPY:
-	case CPUI_CAST:
-	case CPUI_INT_ZEXT:
-	case CPUI_INT_SEXT:
-	case CPUI_INT_NEGATE:
-	case CPUI_INT_2COMP:
-		return findSingleSelectorRec(def->getIn(0), data, depth + 1, nodes, visited, sel);
-	case CPUI_SUBPIECE:
-		if (!def->getIn(1)->isConstant())
-			return false;
-		return findSingleSelectorRec(def->getIn(0), data, depth + 1, nodes, visited, sel);
-	case CPUI_LOAD: {
-		if (def->numInput() < 2 || !def->getIn(0)->isConstant())
-			return false;
-		AddrSpace *spc = def->getIn(0)->getSpaceFromConst();
-		Architecture *arch = data.getArch();
-		if (!spc || !arch || spc->getType() != IPTR_PROCESSOR || spc == arch->getStackSpace())
-			return false;
-		return findSingleSelectorRec(def->getIn(1), data, depth + 1, nodes, visited, sel);
-	}
-	case CPUI_PTRSUB:
-	case CPUI_PIECE:
-		return findSingleSelectorRec(def->getIn(0), data, depth + 1, nodes, visited, sel) &&
-			findSingleSelectorRec(def->getIn(1), data, depth + 1, nodes, visited, sel);
-	case CPUI_PTRADD:
-		if (def->numInput() < 3 || !def->getIn(2)->isConstant())
-			return false;
-		return findSingleSelectorRec(def->getIn(0), data, depth + 1, nodes, visited, sel) &&
-			findSingleSelectorRec(def->getIn(1), data, depth + 1, nodes, visited, sel);
-	case CPUI_INT_AND: {
-		const TwoValSelector saved_sel = sel;
-		const int saved_nodes = nodes;
-		auto saved_visited = visited;
-		if (findSingleSelectorRec(def->getIn(0), data, depth + 1, nodes, visited, sel) &&
-			findSingleSelectorRec(def->getIn(1), data, depth + 1, nodes, visited, sel)) {
-			return true;
-		}
-		// Fallback: arbitrary (x & 1) produces strictly {0, 1}.
-		const Varnode *i0 = def->getIn(0);
-		const Varnode *i1 = def->getIn(1);
-		if ((i1->isConstant() && (i1->getOffset() & maskForSize(i1->getSize())) == 1) ||
-			(i0->isConstant() && (i0->getOffset() & maskForSize(i0->getSize())) == 1)) {
-			sel = saved_sel;
-			nodes = saved_nodes;
-			visited = std::move(saved_visited);
-			return recordLeaf(vn, vn->getSize() == 1, 0, 1);
-		}
-		return false;
-	}
-	case CPUI_INT_ADD:
-	case CPUI_INT_SUB:
-	case CPUI_INT_MULT:
-	case CPUI_INT_LEFT:
-	case CPUI_INT_RIGHT:
-	case CPUI_INT_SRIGHT:
-	case CPUI_INT_OR:
-	case CPUI_INT_XOR:
-		return findSingleSelectorRec(def->getIn(0), data, depth + 1, nodes, visited, sel) &&
-			findSingleSelectorRec(def->getIn(1), data, depth + 1, nodes, visited, sel);
-	default:
-		return false;
-	}
-}
-
-const BlockBasic *lookupLabelTarget(const JumpTable *jt, const BlockBasic *bb, uintb label_val)
-{
-	const BlockBasic *matched = nullptr;
-	for (int4 s = 0; s < bb->sizeOut(); ++s) {
-		const FlowBlock *out_bl = bb->getOut(s);
-		const int4 nidx = jt->numIndicesByBlock(out_bl);
-		for (int4 k = 0; k < nidx; ++k) {
-			const int4 idx = jt->getIndexByBlock(out_bl, k);
-			if (jt->getLabelByIndex(idx) == label_val) {
-				if (matched && matched != out_bl)
-					return nullptr;
-				matched = static_cast<const BlockBasic *>(out_bl);
-			}
-		}
-	}
-	if (!matched) {
-		const int4 def_slot = jt->getDefaultBlock();
-		if (def_slot >= 0 && def_slot < bb->sizeOut())
-			matched = static_cast<const BlockBasic *>(bb->getOut(def_slot));
-	}
-	return matched;
-}
-
-} // namespace
-
-int4 ActionDeobfIndirectBranch::apply(Funcdata &data)
-{
-	if (total_rewrites >= max_rewrites || data.isJumptableRecoveryOn())
-		return 0;
-
-	// Note: Funcdata::beginOp(CPUI_BRANCHIND) is unsupported by PcodeOpBank and
-	// always returns an empty range; collect BRANCHIND ops via JumpTable list.
-	std::vector<PcodeOp *> branchinds;
-	branchinds.reserve(static_cast<size_t>(data.numJumpTables()));
-	for (int4 i = 0; i < data.numJumpTables(); ++i) {
-		JumpTable *jt = data.getJumpTable(i);
-		PcodeOp *op = jt ? jt->getIndirectOp() : nullptr;
-		if (op && !op->isDead() && op->code() == CPUI_BRANCHIND)
-			branchinds.push_back(op);
-	}
-
-	for (PcodeOp *op : branchinds) {
-		if (total_rewrites >= max_rewrites)
-			break;
-		if (!op || op->isDead() || op->code() != CPUI_BRANCHIND ||
-			op->numInput() != 1 || op->isBooleanFlip())
-			continue;
-
-		BlockBasic *bb = op->getParent();
-		if (!bb || bb->sizeOut() != 2 || bb->lastOp() != op)
-			continue;
-		auto *out0 = static_cast<BlockBasic *>(bb->getOut(0));
-		auto *out1 = static_cast<BlockBasic *>(bb->getOut(1));
-		if (!out0 || !out1 || out0 == out1 ||
-			out0->getStart().isInvalid() || out1->getStart().isInvalid())
-			continue;
-
-		JumpTable *jt = data.findJumpTable(op);
-		if (!jt)
-			continue;
-
-		Varnode *sw_vn = op->getIn(0);
-		if (!sw_vn)
-			continue;
-
-		TwoValSelector sel;
-		int nodes = 0;
-		std::unordered_set<const Varnode *> visited;
-		if (!findSingleSelectorRec(sw_vn, data, 0, nodes, visited, sel) || !sel.vn)
-			continue;
-
-		StateEnv env0;
-		env0.count = 1;
-		env0.vns[0] = sel.vn;
-		env0.vals[0] = sel.v0;
-		StateEnv env1 = env0;
-		env1.vals[0] = sel.v1;
-
-		uintb res0 = 0, res1 = 0;
-		if (!evalExprWithState(sw_vn, env0, 0, res0, &data) ||
-			!evalExprWithState(sw_vn, env1, 0, res1, &data) ||
-			res0 == res1)
-			continue;
-
-		const BlockBasic *dst0 = nullptr;
-		const BlockBasic *dst1 = nullptr;
-		if (jt->isLabelled()) {
-			dst0 = lookupLabelTarget(jt, bb, res0);
-			dst1 = lookupLabelTarget(jt, bb, res1);
-		}
-		if (!dst0 || !dst1 || dst0 == dst1 ||
-			!((dst0 == out0 && dst1 == out1) || (dst0 == out1 && dst1 == out0))) {
-			// Fallback for unlabelled or direct target-address expressions.
-			const uintb a0 = out0->getStart().getOffset();
-			const uintb a1 = out1->getStart().getOffset();
-			if (res0 == a0 && res1 == a1) {
-				dst0 = out0;
-				dst1 = out1;
-			} else if (res0 == a1 && res1 == a0) {
-				dst0 = out1;
-				dst1 = out0;
-			} else {
-				continue;
-			}
-		}
-
-		// Build 1-byte boolean condition that is non-zero iff we branch to out1 (TRUE slot).
-		const uintb val_for_out1 = (dst1 == out1) ? sel.v1 : sel.v0;
-		Varnode *cond_vn = nullptr;
-		if (sel.is_bool && sel.vn->getSize() == 1 && (sel.v0 == 0 && sel.v1 == 1)) {
-			if (val_for_out1 == 1) {
-				cond_vn = sel.vn;
-			} else {
-				PcodeOp *neg = data.newOp(1, op->getAddr());
-				data.opSetOpcode(neg, CPUI_BOOL_NEGATE);
-				cond_vn = data.newUniqueOut(1, neg);
-				data.opSetInput(neg, sel.vn, 0);
-				data.opInsertBefore(neg, op);
-			}
-		} else {
-			PcodeOp *cmp = data.newOp(2, op->getAddr());
-			data.opSetOpcode(cmp, CPUI_INT_EQUAL);
-			cond_vn = data.newUniqueOut(1, cmp);
-			data.opSetInput(cmp, sel.vn, 0);
-			data.opSetInput(cmp, data.newConstant(sel.vn->getSize(), val_for_out1), 1);
-			data.opInsertBefore(cmp, op);
-		}
-
-		data.opSetOpcode(op, CPUI_CBRANCH);
-		data.opSetInput(op, data.newCodeRef(out1->getStart()), 0);
-		data.opInsertInput(op, cond_vn, 1);
-		data.removeJumpTable(jt);
-		data.getStructure().clear();
-		count += 1;
-		total_rewrites += 1;
-	}
-
-	return 0;
 }
 
 } // namespace rz_ghidra_deobf

@@ -20,6 +20,16 @@ void RizinLoadImage::loadFill(uint1 *ptr, int4 size, const Address &addr)
 	rz_io_read_at_mapped(core->io, addr.getOffset(), ptr, size);
 }
 
+bool RizinLoadImage::tryLoadMapped(uint1 *ptr, int4 size, const Address &addr)
+{
+	if (!ptr || size <= 0)
+		return false;
+	RzCoreLock core(core_mutex);
+	if (!core || !core->io)
+		return false;
+	return rz_io_nread_at(core->io, addr.getOffset(), ptr, static_cast<size_t>(size)) == size;
+}
+
 namespace {
 
 struct ImportSlotCtx {
