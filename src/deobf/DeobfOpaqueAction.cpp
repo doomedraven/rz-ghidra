@@ -1512,6 +1512,233 @@ static bool matchXorNonZeroConst(const Varnode *a, const Varnode *b, uintb full)
 	return false;
 }
 
+static const Varnode *unwrapBoolCast(const Varnode *vn) {
+	for (int steps = 0; vn && steps < 8; ++steps) {
+		if (!vn->isWritten()) {
+			break;
+		}
+		const PcodeOp *def = vn->getDef();
+		OpCode opc = def->code();
+		if (opc != CPUI_COPY && opc != CPUI_CAST) {
+			break;
+		}
+		const Varnode *in0 = def->getIn(0);
+		if (!in0 || in0->getSize() != vn->getSize()) {
+			break;
+		}
+		vn = in0;
+	}
+	return vn;
+}
+
+static bool isCanonicalBool(const Varnode *vn) {
+	vn = unwrapBoolCast(vn);
+	if (!vn || vn->getSize() != 1) {
+		return false;
+	}
+	if (vn->isConstant()) {
+		return vn->getOffset() <= 1;
+	}
+	if (!vn->isWritten()) {
+		return false;
+	}
+	switch (vn->getDef()->code()) {
+	case CPUI_INT_EQUAL:
+	case CPUI_INT_NOTEQUAL:
+	case CPUI_INT_LESS:
+	case CPUI_INT_LESSEQUAL:
+	case CPUI_INT_SLESS:
+	case CPUI_INT_SLESSEQUAL:
+	case CPUI_INT_CARRY:
+	case CPUI_INT_SCARRY:
+	case CPUI_INT_SBORROW:
+	case CPUI_FLOAT_EQUAL:
+	case CPUI_FLOAT_NOTEQUAL:
+	case CPUI_FLOAT_LESS:
+	case CPUI_FLOAT_LESSEQUAL:
+	case CPUI_FLOAT_NAN:
+	case CPUI_BOOL_NEGATE:
+	case CPUI_BOOL_AND:
+	case CPUI_BOOL_OR:
+	case CPUI_BOOL_XOR:
+		return true;
+	default:
+		return false;
+	}
+}
+
+static bool isSsaOrConst(const Varnode *vn) {
+	return vn && (vn->isConstant() || vn->isWritten() || vn->isInput());
+}
+
+static bool ssaVnSame(const Varnode *a, const Varnode *b, int depth = 0) {
+	if (depth > 4 || !isSsaOrConst(a) || !isSsaOrConst(b)) {
+		return false;
+	}
+	if (a == b) {
+		return true;
+	}
+	if (a->getSize() != b->getSize()) {
+		return false;
+	}
+	if (a->isConstant() && b->isConstant()) {
+		return a->getOffset() == b->getOffset();
+	}
+	if (!a->isWritten() || !b->isWritten()) {
+		return false;
+	}
+	const PcodeOp *da = a->getDef();
+	const PcodeOp *db = b->getDef();
+	if (!da || !db) {
+		return false;
+	}
+	if (da->isCseMatch(db)) {
+		return true;
+	}
+	if (da->code() != db->code() || da->numInput() != db->numInput()) {
+		return false;
+	}
+	OpCode opc = da->code();
+	if (opc == CPUI_COPY || opc == CPUI_CAST) {
+		return ssaVnSame(da->getIn(0), db->getIn(0), depth + 1);
+	}
+	if ((da->getEvalType() & (PcodeOp::unary | PcodeOp::binary)) == 0 &&
+		opc != CPUI_PTRSUB) {
+		return false;
+	}
+	bool all_eq = true;
+	for (int4 i = 0; i < da->numInput(); ++i) {
+		if (!ssaVnSame(da->getIn(i), db->getIn(i), depth + 1)) {
+			all_eq = false;
+			break;
+		}
+	}
+	if (all_eq) {
+		return true;
+	}
+	if (da->numInput() == 2 &&
+		(opc == CPUI_INT_EQUAL || opc == CPUI_INT_NOTEQUAL || opc == CPUI_INT_ADD ||
+			opc == CPUI_INT_MULT || opc == CPUI_INT_AND || opc == CPUI_INT_OR ||
+			opc == CPUI_INT_XOR || opc == CPUI_BOOL_AND || opc == CPUI_BOOL_OR ||
+			opc == CPUI_BOOL_XOR)) {
+		return ssaVnSame(da->getIn(0), db->getIn(1), depth + 1) &&
+			ssaVnSame(da->getIn(1), db->getIn(0), depth + 1);
+	}
+	return false;
+}
+
+static const Varnode *peelBoolNegate(const Varnode *vn, bool &flipped) {
+	flipped = false;
+	for (int steps = 0; vn && steps < 8; ++steps) {
+		vn = unwrapBoolCast(vn);
+		if (!vn || !vn->isWritten()) {
+			break;
+		}
+		const PcodeOp *def = vn->getDef();
+		if (def->code() != CPUI_BOOL_NEGATE) {
+			break;
+		}
+		const Varnode *inner = def->getIn(0);
+		if (!isCanonicalBool(inner)) {
+			break;
+		}
+		flipped = !flipped;
+		vn = inner;
+	}
+	return unwrapBoolCast(vn);
+}
+
+static bool rawBoolSame(const Varnode *a, const Varnode *b) {
+	if (!isSsaOrConst(a) || !isSsaOrConst(b)) {
+		return false;
+	}
+	return ssaVnSame(a, b, 0);
+}
+
+static bool rawBoolOpposite(const Varnode *a, const Varnode *b) {
+	if (!isSsaOrConst(a) || !isSsaOrConst(b) || !a->isWritten() || !b->isWritten()) {
+		return false;
+	}
+	const PcodeOp *da = a->getDef();
+	const PcodeOp *db = b->getDef();
+	OpCode oa = da->code();
+	OpCode ob = db->code();
+	if ((oa == CPUI_INT_EQUAL && ob == CPUI_INT_NOTEQUAL) ||
+		(oa == CPUI_INT_NOTEQUAL && ob == CPUI_INT_EQUAL)) {
+		const Varnode *a0 = da->getIn(0), *a1 = da->getIn(1);
+		const Varnode *b0 = db->getIn(0), *b1 = db->getIn(1);
+		return (ssaVnSame(a0, b0) && ssaVnSame(a1, b1)) ||
+			(ssaVnSame(a0, b1) && ssaVnSame(a1, b0));
+	}
+	if ((oa == CPUI_INT_LESS && ob == CPUI_INT_LESSEQUAL) ||
+		(oa == CPUI_INT_LESSEQUAL && ob == CPUI_INT_LESS) ||
+		(oa == CPUI_INT_SLESS && ob == CPUI_INT_SLESSEQUAL) ||
+		(oa == CPUI_INT_SLESSEQUAL && ob == CPUI_INT_SLESS)) {
+		const Varnode *a0 = da->getIn(0), *a1 = da->getIn(1);
+		const Varnode *b0 = db->getIn(0), *b1 = db->getIn(1);
+		return ssaVnSame(a0, b1) && ssaVnSame(a1, b0);
+	}
+	return false;
+}
+
+static bool boolVnSame(const Varnode *a, const Varnode *b) {
+	bool fa = false, fb = false;
+	a = peelBoolNegate(a, fa);
+	b = peelBoolNegate(b, fb);
+	if (!isSsaOrConst(a) || !isSsaOrConst(b)) {
+		return false;
+	}
+	return (fa == fb) ? rawBoolSame(a, b) : rawBoolOpposite(a, b);
+}
+
+static bool isComplementaryBool(const Varnode *a, const Varnode *b) {
+	bool fa = false, fb = false;
+	a = peelBoolNegate(a, fa);
+	b = peelBoolNegate(b, fb);
+	if (!isSsaOrConst(a) || !isSsaOrConst(b)) {
+		return false;
+	}
+	return (fa != fb) ? rawBoolSame(a, b) : rawBoolOpposite(a, b);
+}
+
+static bool extractVarConstCmp(const Varnode *vn, OpCode target_opc, const Varnode *&var_out, uintb &const_out) {
+	vn = unwrapBoolCast(vn);
+	if (!vn || !vn->isWritten()) {
+		return false;
+	}
+	const PcodeOp *def = vn->getDef();
+	if (def->code() != target_opc) {
+		return false;
+	}
+	const Varnode *in0 = def->getIn(0);
+	const Varnode *in1 = def->getIn(1);
+	if (!in0 || !in1 || in0->getSize() <= 0 || in0->getSize() > 8 || in0->getSize() != in1->getSize()) {
+		return false;
+	}
+	uintb full = calc_mask(in0->getSize());
+	if (in1->isConstant() && !in0->isConstant() && isSsaOrConst(in0)) {
+		var_out = in0;
+		const_out = in1->getOffset() & full;
+		return true;
+	}
+	if (in0->isConstant() && !in1->isConstant() && isSsaOrConst(in1)) {
+		var_out = in1;
+		const_out = in0->getOffset() & full;
+		return true;
+	}
+	return false;
+}
+
+static bool isDisjointConstEq(const Varnode *a, const Varnode *b, OpCode target_opc) {
+	const Varnode *va = nullptr, *vb = nullptr;
+	uintb ca = 0, cb = 0;
+	if (!extractVarConstCmp(a, target_opc, va, ca) ||
+		!extractVarConstCmp(b, target_opc, vb, cb)) {
+		return false;
+	}
+	return va->getSize() == vb->getSize() && ssaVnSame(va, vb) && ca != cb;
+}
+
 static bool evalConstBool(const Varnode *vn, bool &out_val, int depth, OpaqueEvalCtx &ctx) {
 	if (!vn || depth > kMaxEvalDepth) {
 		return false;
@@ -1542,9 +1769,11 @@ static bool evalConstBool(const Varnode *vn, bool &out_val, int depth, OpaqueEva
 	case CPUI_BOOL_AND:
 	case CPUI_BOOL_OR:
 	case CPUI_BOOL_XOR: {
+		const Varnode *in0 = def->getIn(0);
+		const Varnode *in1 = def->getIn(1);
 		bool v0 = false, v1 = false;
-		bool k0 = evalConstBool(def->getIn(0), v0, depth + 1, ctx);
-		bool k1 = evalConstBool(def->getIn(1), v1, depth + 1, ctx);
+		bool k0 = evalConstBool(in0, v0, depth + 1, ctx);
+		bool k1 = evalConstBool(in1, v1, depth + 1, ctx);
 		if (opc == CPUI_BOOL_AND) {
 			if ((k0 && !v0) || (k1 && !v1)) {
 				out_val = false;
@@ -1552,6 +1781,10 @@ static bool evalConstBool(const Varnode *vn, bool &out_val, int depth, OpaqueEva
 			}
 			if (k0 && k1) {
 				out_val = v0 && v1;
+				return true;
+			}
+			if (isComplementaryBool(in0, in1) || isDisjointConstEq(in0, in1, CPUI_INT_EQUAL)) {
+				out_val = false;
 				return true;
 			}
 		} else if (opc == CPUI_BOOL_OR) {
@@ -1563,13 +1796,21 @@ static bool evalConstBool(const Varnode *vn, bool &out_val, int depth, OpaqueEva
 				out_val = v0 || v1;
 				return true;
 			}
+			if (isComplementaryBool(in0, in1) || isDisjointConstEq(in0, in1, CPUI_INT_NOTEQUAL)) {
+				out_val = true;
+				return true;
+			}
 		} else {
 			if (k0 && k1) {
 				out_val = (v0 != v1);
 				return true;
 			}
-			if (vnSame(def->getIn(0), def->getIn(1))) {
+			if (boolVnSame(in0, in1)) {
 				out_val = false;
+				return true;
+			}
+			if (isComplementaryBool(in0, in1)) {
+				out_val = true;
 				return true;
 			}
 		}
@@ -1808,6 +2049,130 @@ static bool evalConstBool(const Varnode *vn, bool &out_val, int depth, OpaqueEva
 	return false;
 }
 
+static bool evalByDomPredConstraint(const Varnode *cond, const Varnode *pred_cond, bool pred_val,
+	bool &out_val, int depth) {
+	if (depth > 2) {
+		return false;
+	}
+	cond = unwrapBoolCast(cond);
+	pred_cond = unwrapBoolCast(pred_cond);
+	if (!isSsaOrConst(cond) || !isSsaOrConst(pred_cond)) {
+		return false;
+	}
+	if (boolVnSame(cond, pred_cond)) {
+		out_val = pred_val;
+		return true;
+	}
+	if (isComplementaryBool(cond, pred_cond)) {
+		out_val = !pred_val;
+		return true;
+	}
+	if (pred_val && isDisjointConstEq(cond, pred_cond, CPUI_INT_EQUAL)) {
+		out_val = false;
+		return true;
+	}
+	if (!pred_val && isDisjointConstEq(cond, pred_cond, CPUI_INT_NOTEQUAL)) {
+		out_val = true;
+		return true;
+	}
+	if (pred_cond->isWritten()) {
+		const PcodeOp *pdef = pred_cond->getDef();
+		OpCode popc = pdef->code();
+		if (popc == CPUI_BOOL_NEGATE && isCanonicalBool(pdef->getIn(0))) {
+			return evalByDomPredConstraint(cond, pdef->getIn(0), !pred_val, out_val, depth + 1);
+		}
+		if (pred_val && popc == CPUI_BOOL_AND) {
+			return evalByDomPredConstraint(cond, pdef->getIn(0), true, out_val, depth + 1) ||
+				evalByDomPredConstraint(cond, pdef->getIn(1), true, out_val, depth + 1);
+		}
+		if (!pred_val && popc == CPUI_BOOL_OR) {
+			return evalByDomPredConstraint(cond, pdef->getIn(0), false, out_val, depth + 1) ||
+				evalByDomPredConstraint(cond, pdef->getIn(1), false, out_val, depth + 1);
+		}
+	}
+	if (cond->isWritten()) {
+		const PcodeOp *cdef = cond->getDef();
+		OpCode copc = cdef->code();
+		if (copc == CPUI_BOOL_AND) {
+			bool sub = false;
+			if ((evalByDomPredConstraint(cdef->getIn(0), pred_cond, pred_val, sub, depth + 1) && !sub) ||
+				(evalByDomPredConstraint(cdef->getIn(1), pred_cond, pred_val, sub, depth + 1) && !sub)) {
+				out_val = false;
+				return true;
+			}
+		} else if (copc == CPUI_BOOL_OR) {
+			bool sub = false;
+			if ((evalByDomPredConstraint(cdef->getIn(0), pred_cond, pred_val, sub, depth + 1) && sub) ||
+				(evalByDomPredConstraint(cdef->getIn(1), pred_cond, pred_val, sub, depth + 1) && sub)) {
+				out_val = true;
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+static bool evalDomBranchCond(const BlockBasic *bb, const Varnode *cond, bool &out_val) {
+	const FlowBlock *cur = bb;
+	for (int hops = 0; hops < 16 && cur && !cur->isEntryPoint(); ++hops) {
+		const FlowBlock *dom = cur->getImmedDom();
+		if (!dom || dom == cur) {
+			break;
+		}
+		if (cur->sizeIn() == 1 && cur->getIn(0) == dom && dom->getType() == FlowBlock::t_basic) {
+			const auto *pred = static_cast<const BlockBasic *>(dom);
+			if (pred->sizeOut() == 2 && pred->getOut(0) != pred->getOut(1)) {
+				const PcodeOp *pbr = pred->lastOp();
+				if (pbr && pbr->code() == CPUI_CBRANCH) {
+					int4 slot = cur->getInRevIndex(0);
+					bool pred_val = ((slot == 1) != pbr->isBooleanFlip());
+					if (evalByDomPredConstraint(cond, pbr->getIn(1), pred_val, out_val, 0)) {
+						return true;
+					}
+				}
+			}
+		}
+		cur = dom;
+	}
+	return false;
+}
+
+/**
+ * \brief Hoist any CPUI_MULTIEQUAL ops sitting behind non-MULTIEQUAL ops back to block start.
+ *
+ * Upstream Ghidra's ActionStackPtrFlow::analyzeExtraPop() and ActionMultiCse::apply()
+ * mutate leading CPUI_MULTIEQUAL ops into CPUI_INT_ADD / CPUI_COPY in-place without
+ * reinserting them after remaining CPUI_MULTIEQUAL ops. Funcdata::branchRemoveInternal()
+ * stops at the first non-MULTIEQUAL, leaving subsequent MULTIEQUAL ops with stale input
+ * counts and triggering "Splicing block with MULTIEQUAL" or Merge::trimOpInput OOB reads.
+ */
+static void normalizeBlockMultiequals(Funcdata &data) {
+	const BlockGraph &graph(data.getBasicBlocks());
+	std::vector<PcodeOp *> misplaced;
+	for (int4 i = 0; i < graph.getSize(); ++i) {
+		auto *bl = static_cast<BlockBasic *>(graph.getBlock(i));
+		if (!bl || bl->sizeIn() < 2) {
+			continue;
+		}
+		misplaced.clear();
+		bool seen_non_multi = false;
+		for (auto iter = bl->beginOp(); iter != bl->endOp(); ++iter) {
+			PcodeOp *op = *iter;
+			if (op->code() == CPUI_MULTIEQUAL) {
+				if (seen_non_multi) {
+					misplaced.push_back(op);
+				}
+			} else {
+				seen_non_multi = true;
+			}
+		}
+		for (auto rit = misplaced.rbegin(); rit != misplaced.rend(); ++rit) {
+			data.opUninsert(*rit);
+			data.opInsertBegin(*rit, bl);
+		}
+	}
+}
+
 } // namespace
 
 int4 ActionDeobfOpaque::apply(Funcdata &data) {
@@ -1816,13 +2181,14 @@ int4 ActionDeobfOpaque::apply(Funcdata &data) {
 	}
 	const BlockGraph &graph(data.getBasicBlocks());
 	OpaqueEvalCtx ctx;
+	bool normalized_multiequals = false;
 	for (int4 i = 0; i < graph.getSize() && total_rewrites < max_rewrites; ++i) {
 		auto *bb = static_cast<BlockBasic *>(graph.getBlock(i));
 		if (!bb || bb->sizeOut() != 2) {
 			continue;
 		}
-		/* Skip unreachable blocks so dead CFG islands never consume the rewrite budget. */
-		if (bb->sizeIn() == 0 && !bb->isEntryPoint()) {
+		/* Skip unreachable blocks/cycles so dead CFG islands never consume the rewrite budget. */
+		if (!bb->isEntryPoint() && (bb->sizeIn() == 0 || !bb->getImmedDom())) {
 			continue;
 		}
 		auto *out0 = static_cast<BlockBasic *>(bb->getOut(0));
@@ -1845,8 +2211,12 @@ int4 ActionDeobfOpaque::apply(Funcdata &data) {
 			continue;
 		}
 		bool proven = false;
-		if (!evalConstBool(cond, proven, 0, ctx)) {
+		if (!evalConstBool(cond, proven, 0, ctx) && !evalDomBranchCond(bb, cond, proven)) {
 			continue;
+		}
+		if (!normalized_multiequals) {
+			normalizeBlockMultiequals(data);
+			normalized_multiequals = true;
 		}
 		int4 dead_slot = (proven != cbranch->isBooleanFlip()) ? 0 : 1;
 		data.removeBranch(bb, dead_slot);
