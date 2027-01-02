@@ -7,6 +7,8 @@
 #include <action.hh>
 #include <funcdata.hh>
 
+#include <vector>
+
 namespace rz_ghidra_deobf {
 
 struct DeobfOptions {
@@ -16,6 +18,12 @@ struct DeobfOptions {
 	bool deflatten = true;
 	bool z3 = false;
 };
+
+/**
+ * \brief Append clean-room algebraic MBA simplification rules to \p out
+ *        (e.g. Architecture::extra_pool_rules before ActionDatabase::universalAction()).
+ */
+void appendMbaRules(std::vector<ghidra::Rule *> &out);
 
 /**
  * \brief Register clean-room algebraic MBA simplification rules into \p pool.

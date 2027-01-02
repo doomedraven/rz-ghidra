@@ -99,3 +99,394 @@ uint32_t fcn.00000000(int64_t arg1, int64_t arg2)
 }
 EOF
 RUN
+
+NAME=deobf mba sub or-and xor (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 4089f809f04089fa21f229d0c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return (in_EDI | in_ESI) - (in_EDI & in_ESI);
+}
+
+uint32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return in_EDI ^ in_ESI;
+}
+EOF
+RUN
+
+NAME=deobf mba sub xor-2andnot (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 4089f831f04089faf7d221f2d1e229d0c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return (in_EDI ^ in_ESI) + (~in_EDI & in_ESI) * -2;
+}
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    int32_t in_ESI;
+    int32_t in_EDI;
+    
+    return in_EDI - in_ESI;
+}
+EOF
+RUN
+
+NAME=deobf mba add not-neg plus1 (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 4089f8f7d8f7d083c001c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1)
+{
+    int32_t in_EDI;
+    
+    return ~-in_EDI + 1;
+}
+
+undefined4 fcn.00000000(int64_t arg1)
+{
+    undefined4 in_EDI;
+    
+    return in_EDI;
+}
+EOF
+RUN
+
+NAME=deobf mba sub neg-not minus1 (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 4089f8f7d0f7d883e801c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1)
+{
+    uint32_t in_EDI;
+    
+    return -1 - ~in_EDI;
+}
+
+undefined4 fcn.00000000(int64_t arg1)
+{
+    undefined4 in_EDI;
+    
+    return in_EDI;
+}
+EOF
+RUN
+
+NAME=deobf mba 3-term reassociated add (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 4089f831f001d04089f921f1d1e101c8c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2, int64_t arg3)
+{
+    int32_t in_EDX;
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return (in_EDI ^ in_ESI) + in_EDX + (in_EDI & in_ESI) * 2;
+}
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2, int64_t arg3)
+{
+    int32_t in_EDX;
+    int32_t in_ESI;
+    int32_t in_EDI;
+    
+    return in_EDX + in_EDI + in_ESI;
+}
+EOF
+RUN
+
+NAME=deobf mba 8-bit add (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 4088f84030f04088fa4020f200d200d00fb6c0c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+char fcn.00000000(uint8_t param_1, uint8_t param_2)
+{
+    return (param_1 ^ param_2) + (param_1 & param_2) * '\x02';
+}
+
+char fcn.00000000(char param_1, char param_2)
+{
+    return param_1 + param_2;
+}
+EOF
+RUN
+
+NAME=deobf mba 16-bit add (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 6689f86631f06689fa6621f26601d26601d00fb7c0c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int16_t fcn.00000000(uint16_t param_1, uint16_t param_2)
+{
+    return (param_1 ^ param_2) + (param_1 & param_2) * 2;
+}
+
+int16_t fcn.00000000(int16_t param_1, int16_t param_2)
+{
+    return param_1 + param_2;
+}
+EOF
+RUN
+
+NAME=deobf mba 64-bit add (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 4889f84831f04889fa4821f248d1e24801d0c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int64_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint64_t in_RSI;
+    uint64_t in_RDI;
+    
+    return (in_RDI ^ in_RSI) + (in_RDI & in_RSI) * 2;
+}
+
+int64_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    int64_t in_RSI;
+    int64_t in_RDI;
+    
+    return in_RDI + in_RSI;
+}
+EOF
+RUN
+
+NAME=deobf mba duplicate subexpr cse (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 4089f8f7d009f04089faf7d229d0c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return (~in_EDI | in_ESI) - ~in_EDI;
+}
+
+uint32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return in_EDI & in_ESI;
+}
+EOF
+RUN
+
+NAME=deobf mba andnot both orientations (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+e ghidra.deobf=false
+wx 4089f8f7d04089f2f7d221d001f8c3 @ 0x0
+af @ 0x0
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return (~in_EDI & ~in_ESI) + in_EDI;
+}
+
+uint32_t fcn.00000000(int64_t arg1, int64_t arg2)
+{
+    uint32_t in_ESI;
+    uint32_t in_EDI;
+    
+    return ~in_ESI | in_EDI;
+}
+EOF
+RUN
+
+NAME=deobf cfg hint indirect jump (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 4889f8ffe0 @ 0x0
+wx 8d4607c3 @ 0x10
+ahc 0x10 @ 0x3
+af @ 0x0
+e ghidra.deobf=false
+pdg @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+void fcn.00000000(int64_t arg1)
+{
+    code *UNRECOVERED_JUMPTABLE;
+    
+    // WARNING: Could not recover jumptable at 0x00000003. Too many branches
+    // WARNING: Treating indirect jump as call
+    (*UNRECOVERED_JUMPTABLE)();
+    return;
+}
+
+// WARNING: Switch with 1 destination removed at 0x00000003
+
+int32_t fcn.00000000(int64_t arg1)
+{
+    int32_t in_ESI;
+    undefined8 in_RDI;
+    
+    // WARNING: Switch is manually overridden
+    return in_ESI + 7;
+}
+EOF
+RUN
+
+NAME=deobf cfg hint ret ignored safely (x86-64)
+FILE=malloc://0x100
+CMDS=<<EOF
+e asm.arch=x86
+e asm.bits=64
+e ghidra.lang=x86:LE:64:default:gcc
+e ghidra.verbose=false
+wx 8d4701c3 @ 0x0
+ahc 0x10 @ 0x3
+af @ 0x0
+e ghidra.deobf=true
+pdg @ 0x0
+EOF
+EXPECT=<<EOF
+
+int32_t fcn.00000000(int64_t arg1)
+{
+    int32_t in_EDI;
+    
+    return in_EDI + 1;
+}
+EOF
+RUN
